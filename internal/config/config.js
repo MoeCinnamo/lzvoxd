@@ -3,7 +3,8 @@ import path from "node:path";
 
 export const CONFIG_DEFAULT_PATH = "config.json";
 export const CONFIG_DEFAULT_HOST = "0.0.0.0";
-export const CONFIG_DEFAULT_PORT = 8000;
+export const CONFIG_DEFAULT_PORT = 27321;
+export const CONFIG_DEFAULT_AI_WORKER_PORT = 27322;
 export const CONFIG_DEFAULT_VOICE = "zh_CN-huayan-medium";
 export const CONFIG_DEFAULT_TTS_MODEL_REPO = "Trelis/piper-zh-cn-huayan-medium";
 export const CONFIG_SUPPORTED_LANGUAGES = ["auto", "zh", "en", "ja"];
@@ -113,7 +114,7 @@ export function config_Load(argv = [], cwd = config_ResolveExecDir()) {
   const audio = jsonCfg.audio && typeof jsonCfg.audio === "object" ? jsonCfg.audio : {};
 
   const aiWorkerHost = String(jsonCfg.aiWorkerHost ?? "127.0.0.1");
-  const aiWorkerPort = config_toInt(jsonCfg.aiWorkerPort, 8001);
+  const aiWorkerPort = config_toInt(jsonCfg.aiWorkerPort, CONFIG_DEFAULT_AI_WORKER_PORT);
   const explicitWorkerUrl = String(flags["worker-url"] ?? jsonCfg.aiWorkerUrl ?? "").trim();
   const aiWorkerUrl = (explicitWorkerUrl || `http://${aiWorkerHost}:${aiWorkerPort}`).replace(/\/+$/, "");
 

@@ -72,7 +72,7 @@ Node.js・Python ともに同一の優先順 `["npu", "gpu", "cpu"]` を使用�
 
 ## 5. ローカル Python AI Worker（`pkg/ai_worker/worker.py`）
 
-`ThreadingHTTPServer` で動作（既定 `127.0.0.1:8001`）。
+`ThreadingHTTPServer` で動作（既定 `127.0.0.1:27322`）。
 
 ### CLI オプション
 - `--config <path>`（既定：`<リポジトリルート>/config.json`）

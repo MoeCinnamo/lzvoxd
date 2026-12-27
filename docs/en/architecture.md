@@ -43,7 +43,7 @@ xiaozhi-server-node/
 │   │   ├── llm.js                # OpenAI-compatible SSE streaming client & sentence splitter
 │   │   └── llm.test.js           # White-box unit tests
 │   ├── logger/
-│   │   └── logger.js             # Standardized [INFO] / [WARN] / [ERROR] English logger
+│   │   └── logger.js             # Standardized [DEBUG] / [INFO] / [WARN] / [ERROR] English logger
 │   ├── protocol/
 │   │   ├── mcp.js                # Dual-version MCP client (2026-07-28 / 2024-11-05)
 │   │   ├── mcp.test.js           # White-box unit tests
@@ -90,7 +90,7 @@ Generated directories (not committed):
 
 ## 2. Endpoints
 
-### Main Server (`internal/app/app.js`, default `0.0.0.0:8000`)
+### Main Server (`internal/app/app.js`, default `0.0.0.0:27321`)
 
 | Endpoint | Method / Transport | Description |
 | --- | --- | --- |
@@ -99,7 +99,7 @@ Generated directories (not committed):
 | `/xiaozhi/ota/activate` | `POST` (HTTP) | Auto-activates immediately in single-device local mode (`device_id: 1`). |
 | `/xiaozhi/v1/` (configurable via `wsPath`) | WebSocket | Single-device voice & MCP channel. Checks `Authorization: Bearer <authToken>` when `authToken` is configured; a new connection replaces the previous session. |
 
-### Local AI Worker (`pkg/ai_worker/worker.py`, default `127.0.0.1:8001`)
+### Local AI Worker (`pkg/ai_worker/internal/worker.py`, default `127.0.0.1:27322`)
 
 | Endpoint | Method | Description |
 | --- | --- | --- |

@@ -24,7 +24,7 @@ If the default `config.json` is absent, defaults are used silently. If `--config
 | JSON Key | Default | CLI Flag | Validation / Notes |
 | --- | --- | --- | --- |
 | `host` | `"0.0.0.0"` | `--host` | Bind address |
-| `port` | `8000` | `--port` | Integer `1..65535` |
+| `port` | `27321` | `--port` | Integer `1..65535` |
 | `wsPath` | `"/xiaozhi/v1/"` | `--ws-path` | Trailing slashes normalized |
 | `wsPublicUrl` | `""` | `--ws-url` | Overrides advertised OTA WebSocket URL |
 | `authToken` | `""` | `--token` | Optional Bearer token for WS upgrades |
@@ -34,7 +34,7 @@ If the default `config.json` is absent, defaults are used silently. If `--config
 | `aiWorkerAutoStart` | `true` | — | Disabled only when explicitly `false` |
 | `pythonBin` | `""` | — | Explicit Python binary; otherwise tries `python3`, `python` |
 | `aiWorkerHost` | `"127.0.0.1"` | — | Used when `aiWorkerUrl` is empty |
-| `aiWorkerPort` | `8001` | — | Used when `aiWorkerUrl` is empty |
+| `aiWorkerPort` | `27322` | — | Used when `aiWorkerUrl` is empty |
 | `aiWorkerUrl` | `""` | `--worker-url` | Defaults to `http://<aiWorkerHost>:<aiWorkerPort>` |
 | `asr.language` | `"auto"` | `--lang` | `auto`, `zh`, `en`, or `ja` |
 | `asr.model` | `"iic/SenseVoiceSmall"` | — | FunASR model ID |
@@ -56,10 +56,10 @@ If the default `config.json` is absent, defaults are used silently. If `--config
 
 ## 3. Logger (`internal/logger/logger.js`)
 
-Exports: `logger_Info`, `logger_Warn`, `logger_Error`.
+Exports: `logger_Debug`, `logger_Info`, `logger_Warn`, `logger_Error`.
 
-Format: `<PREFIX><ISO-8601 timestamp> <message>[ | <detail>]`
-- `[INFO] ` and `[WARN] ` write to `stdout`.
+Format: `<yyyy-MM-dd HH:mm:ss> <PREFIX><message>[ | <detail>]`
+- `[DEBUG] `, `[INFO] `, and `[WARN] ` write to `stdout`.
 - `[ERROR] ` writes to `stderr`.
 - Operational logs are kept in English; `Error` details are formatted using `detail.message`.
 

@@ -12,7 +12,7 @@ function logger_formatTimestamp() {
 
 /**
  * Formats and writes a log line with a timestamp and mandatory prefix.
- * @param {string} prefix - Log prefix ("[INFO] ", "[WARN] ", or "[ERROR] ").
+ * @param {string} prefix - Log prefix ("[DEBUG] ", "[INFO] ", "[WARN] ", or "[ERROR] ").
  * @param {string} message - English diagnostic message.
  * @param {unknown} [detail] - Optional structured detail or error.
  */
@@ -34,6 +34,15 @@ function logger_write(prefix, message, detail) {
  */
 export function logger_Info(message, detail) {
   logger_write("[INFO] ", message, detail);
+}
+
+/**
+ * Writes a debug log message to stdout.
+ * @param {string} message - Diagnostic message.
+ * @param {unknown} [detail] - Optional extra detail.
+ */
+export function logger_Debug(message, detail) {
+  logger_write("[DEBUG] ", message, detail);
 }
 
 /**

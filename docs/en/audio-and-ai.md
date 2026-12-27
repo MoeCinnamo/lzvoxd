@@ -72,7 +72,7 @@ Both Node.js and Python share the same priority order: `["npu", "gpu", "cpu"]`.
 
 ## 5. Local Python AI Worker (`pkg/ai_worker/worker.py`)
 
-Runs a `ThreadingHTTPServer` (default `127.0.0.1:8001`).
+Runs a `ThreadingHTTPServer` (default `127.0.0.1:27322`).
 
 ### CLI Flags
 - `--config <path>` (default: `<repo_root>/config.json`)

@@ -1,7 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { config_Load, config_ResolveExecDir, config_Validate } from "./config.js";
+import {
+  CONFIG_DEFAULT_AI_WORKER_PORT,
+  CONFIG_DEFAULT_PORT,
+  config_Load,
+  config_ResolveExecDir,
+  config_Validate,
+} from "./config.js";
+
+test("config defaults use nonstandard server and worker ports", () => {
+  assert.equal(CONFIG_DEFAULT_PORT, 27321);
+  assert.equal(CONFIG_DEFAULT_AI_WORKER_PORT, 27322);
+});
 
 test("config_ResolveExecDir returns a valid directory", () => {
   const dir = config_ResolveExecDir();
@@ -10,8 +21,8 @@ test("config_ResolveExecDir returns a valid directory", () => {
 
 test("config_Load loads config.example.json and applies CLI overrides", () => {
   const fromFile = config_Load(["--config", "config.example.json"]);
-  assert.equal(fromFile.port, 8000);
-  assert.equal(fromFile.aiWorkerUrl, "http://127.0.0.1:8001");
+  assert.equal(fromFile.port, 27321);
+  assert.equal(fromFile.aiWorkerUrl, "http://127.0.0.1:27322");
   assert.equal(fromFile.ttsVoice, "zh_CN-huayan-medium");
   assert.equal(fromFile.ttsModelRepo, "Trelis/piper-zh-cn-huayan-medium");
   assert.equal(fromFile.asrLanguage, "zh");

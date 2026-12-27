@@ -24,7 +24,7 @@
 | JSON 鍵 | 預設值 | CLI 參數 | 驗證 / 說明 |
 | --- | --- | --- | --- |
 | `host` | `"0.0.0.0"` | `--host` | 監聽位址 |
-| `port` | `8000` | `--port` | 整數 `1..65535` |
+| `port` | `27321` | `--port` | 整數 `1..65535` |
 | `wsPath` | `"/xiaozhi/v1/"` | `--ws-path` | 自動移除結尾多餘 `/` |
 | `wsPublicUrl` | `""` | `--ws-url` | 覆寫 OTA 回傳的 WebSocket URL |
 | `authToken` | `""` | `--token` | 選用 WS Bearer 驗證 Token |
@@ -34,7 +34,7 @@
 | `aiWorkerAutoStart` | `true` | — | 僅在顯式設為 `false` 時關閉 |
 | `pythonBin` | `""` | — | 指定 Python 執行檔；為空時依序嘗試 `python3`、`python` |
 | `aiWorkerHost` | `"127.0.0.1"` | — | `aiWorkerUrl` 為空時使用 |
-| `aiWorkerPort` | `8001` | — | `aiWorkerUrl` 為空時使用 |
+| `aiWorkerPort` | `27322` | — | `aiWorkerUrl` 為空時使用 |
 | `aiWorkerUrl` | `""` | `--worker-url` | 預設 `http://<aiWorkerHost>:<aiWorkerPort>` |
 | `asr.language` | `"auto"` | `--lang` | `auto`、`zh`、`en`、`ja` |
 | `asr.model` | `"iic/SenseVoiceSmall"` | — | FunASR 模型識別 |
@@ -56,10 +56,10 @@
 
 ## 3. 日誌（`internal/logger/logger.js`）
 
-匯出：`logger_Info`、`logger_Warn`、`logger_Error`。
+匯出：`logger_Debug`、`logger_Info`、`logger_Warn`、`logger_Error`。
 
-格式：`<前綴><ISO-8601 時間戳> <訊息>[ | <詳情>]`
-- `[INFO] ` 與 `[WARN] ` 輸出至 `stdout`。
+格式：`<yyyy-MM-dd HH:mm:ss> <前綴><訊息>[ | <詳情>]`
+- `[DEBUG] `、`[INFO] ` 與 `[WARN] ` 輸出至 `stdout`。
 - `[ERROR] ` 輸出至 `stderr`。
 - 維運日誌統一使用英文；`Error` 物件輸出 `detail.message`。
 

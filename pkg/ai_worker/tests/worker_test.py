@@ -6,6 +6,8 @@ import os
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 from unittest.mock import patch
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))
@@ -20,6 +22,8 @@ from pkg.ai_worker.internal.worker import (
     WorkerHandler,
     worker_EnsureAsrModel,
     worker_EnsureTtsModel,
+    worker_Main,
+    worker_log,
     worker_NormalizeModelSource,
 )
 
@@ -43,6 +47,45 @@ class TestAiWorkerBlackBox(unittest.TestCase):
         self.assertEqual(applied["voice"], "xiao_ya")
         self.assertEqual(applied["selected_device"], "cpu")
         self.assertEqual(applied["selected_devices"], ["cpu"])
+
+    def test_apply_config_uses_nonstandard_default_worker_port(self) -> None:
+        applied = worker_ApplyConfig({"hardwareMode": "cpu"})
+        self.assertEqual(applied["port"], 27322)
+
+    def test_log_levels_use_canonical_prefixes_and_streams(self) -> None:
+        stdout = StringIO()
+        stderr = StringIO()
+        with redirect_stdout(stdout), redirect_stderr(stderr):
+            worker_log("DEBUG", "debug message")
+            worker_log("INFO", "info message")
+            worker_log("WARN", "warning message")
+            worker_log("ERROR", "error message")
+
+        self.assertIn("[DEBUG] debug message", stdout.getvalue())
+        self.assertIn("[INFO] info message", stdout.getvalue())
+        self.assertIn("[WARN] warning message", stdout.getvalue())
+        self.assertNotIn("[ERROR]", stdout.getvalue())
+        self.assertIn("[ERROR] error message", stderr.getvalue())
+
+    def test_worker_bind_failure_logs_error_and_exits(self) -> None:
+        stderr = StringIO()
+        with (
+            patch(
+                "pkg.ai_worker.internal.worker.sys.argv",
+                ["worker.py", "--config", "does-not-exist.json", "--host", "127.0.0.1", "--port", "27322"],
+            ),
+            patch(
+                "pkg.ai_worker.internal.worker.ThreadingHTTPServer",
+                side_effect=OSError("address already in use"),
+            ),
+            redirect_stdout(StringIO()),
+            redirect_stderr(stderr),
+        ):
+            with self.assertRaises(SystemExit) as exit_context:
+                worker_Main()
+
+        self.assertEqual(exit_context.exception.code, 1)
+        self.assertIn("[ERROR] Failed to bind AI worker", stderr.getvalue())
 
     def test_public_explicit_unavailable_device_raises(self) -> None:
         with self.assertRaises(RuntimeError):

@@ -54,4 +54,4 @@ python pkg/ai_worker/internal/worker.py
 
 ## Xiaozhi-ai.exe でのテスト
 
-クライアントの OTA URL を `http://127.0.0.1:8000/xiaozhi/ota/`（または WebSocket URL を `ws://127.0.0.1:8000/xiaozhi/v1/`）に設定してください。
+クライアントの OTA URL を `http://127.0.0.1:27321/xiaozhi/ota/`（または WebSocket URL を `ws://127.0.0.1:27321/xiaozhi/v1/`）に設定してください。
