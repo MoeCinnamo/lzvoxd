@@ -4,8 +4,10 @@ from ..internal.hardware import (
     HARDWARE_PRIORITY,
     hardware_DetectAvailable,
     hardware_DetectDetails,
+    hardware_ParseMode,
     hardware_ResolveFunAsrDevice,
     hardware_SelectDevice,
+    hardware_SelectDevices,
 )
 from ..internal.worker import (
     worker_ApplyConfig,
@@ -19,8 +21,10 @@ __all__ = [
     "HARDWARE_PRIORITY",
     "hardware_DetectAvailable",
     "hardware_DetectDetails",
+    "hardware_ParseMode",
     "hardware_ResolveFunAsrDevice",
     "hardware_SelectDevice",
+    "hardware_SelectDevices",
     "worker_ApplyConfig",
     "worker_LoadConfig",
     "worker_Main",

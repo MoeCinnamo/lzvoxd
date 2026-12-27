@@ -9,7 +9,7 @@ import unittest
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))
 
 from pkg.ai_worker.include import (
-    hardware_SelectDevice,
+    hardware_SelectDevices,
     worker_ApplyConfig,
     worker_LoadConfig,
 )
@@ -33,9 +33,11 @@ class TestAiWorkerBlackBox(unittest.TestCase):
         self.assertEqual(applied["port"], 8123)
         self.assertEqual(applied["voice"], "xiao_ya")
         self.assertEqual(applied["selected_device"], "cpu")
+        self.assertEqual(applied["selected_devices"], ["cpu"])
 
-    def test_public_select_device_fallback(self) -> None:
-        self.assertEqual(hardware_SelectDevice("npu", ["cpu"]), ("cpu", True))
+    def test_public_explicit_unavailable_device_raises(self) -> None:
+        with self.assertRaises(RuntimeError):
+            hardware_SelectDevices("npu", ["cpu"])
 
 
 if __name__ == "__main__":

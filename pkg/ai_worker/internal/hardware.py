@@ -1,6 +1,9 @@
-"""Multi-vendor hardware detection and smart fallback.
+"""Multi-vendor hardware detection and device selection.
 
 Priority order: NPU (OpenVINO) -> GPU (NVIDIA CUDA / AMD ROCm / Intel XPU / OpenVINO / DirectML) -> CPU.
+- In "auto" mode: selects ALL available local devices simultaneously.
+- When explicit device(s) are specified (e.g. "npu" or "npu,gpu"): raises RuntimeError
+  if any requested device is unavailable.
 """
 
 from __future__ import annotations
@@ -74,25 +77,58 @@ def hardware_DetectAvailable() -> list[str]:
     return hardware_DetectDetails()["available_devices"]
 
 
-def hardware_SelectDevice(preferred: str = "auto", available: list[str] | None = None) -> tuple[str, bool]:
-    """Select the active device following NPU (OpenVINO) -> GPU -> CPU fallback."""
+def hardware_ParseMode(preferred: str = "auto") -> tuple[bool, list[str]]:
+    """Parse hardware mode into (is_auto, requested_devices)."""
+    raw = (preferred or "auto").strip().lower()
+    if not raw or raw == "auto":
+        return True, list(HARDWARE_PRIORITY)
+
+    requested: list[str] = []
+    for part in raw.split(","):
+        item = part.strip()
+        if not item:
+            continue
+        if item not in HARDWARE_PRIORITY:
+            raise ValueError(
+                f"Invalid hardware device '{item}'. Expected 'auto' or comma-separated list of {list(HARDWARE_PRIORITY)}."
+            )
+        if item not in requested:
+            requested.append(item)
+
+    if not requested:
+        return True, list(HARDWARE_PRIORITY)
+    return False, requested
+
+
+def hardware_SelectDevices(preferred: str = "auto", available: list[str] | None = None) -> list[str]:
+    """Select active device(s).
+
+    - "auto": returns all available local devices ordered NPU -> GPU -> CPU.
+    - explicit (single or comma-separated): raises RuntimeError if any requested device is missing.
+    """
     avail = set(d.lower() for d in (available or hardware_DetectAvailable()))
     avail.add("cpu")
 
-    mode = (preferred or "auto").lower()
-    chain = list(HARDWARE_PRIORITY) if mode == "auto" else [mode] + [d for d in HARDWARE_PRIORITY if d != mode]
-    for candidate in chain:
-        if candidate in avail:
-            fallback = mode != "auto" and candidate != mode
-            return candidate, fallback
-    return "cpu", mode != "auto"
+    is_auto, requested = hardware_ParseMode(preferred)
+    if is_auto:
+        return [d for d in HARDWARE_PRIORITY if d in avail]
+
+    missing = [d for d in requested if d not in avail]
+    if missing:
+        raise RuntimeError(
+            f"Requested hardware device(s) unavailable: {', '.join(missing)} (available: {', '.join(sorted(avail))})"
+        )
+    return requested
+
+
+def hardware_SelectDevice(preferred: str = "auto", available: list[str] | None = None) -> tuple[str, bool]:
+    """Return (primary_device, fallback=False). Raises RuntimeError when explicit device is unavailable."""
+    devices = hardware_SelectDevices(preferred, available)
+    return devices[0], False
 
 
 def hardware_ResolveFunAsrDevice(selected_device: str, details: dict[str, Any] | None = None) -> str:
-    """Map logical device selection to a safe PyTorch device string for FunASR.
-
-    Never returns 'cuda:0' unless PyTorch CUDA (NVIDIA) or ROCm (AMD) is actually available.
-    """
+    """Map logical device selection to a safe PyTorch device string for FunASR."""
     info = details or hardware_DetectDetails()
     gpu_backends = set(info.get("gpu_backends", []))
 

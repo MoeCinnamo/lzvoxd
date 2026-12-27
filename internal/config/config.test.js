@@ -31,8 +31,10 @@ test("config_Load rejects missing explicit config path", () => {
   assert.throws(() => config_Load(["--config", "does-not-exist.json"]), /not found/i);
 });
 
-test("config_Validate rejects invalid port, hardwareMode, language, and protocolVersion", () => {
+test("config_Validate accepts multi-device hardwareMode and rejects invalid values", () => {
   const base = config_Load(["--config", "config.example.json"]);
+  assert.doesNotThrow(() => config_Validate({ ...base, hardwareMode: "npu,gpu" }));
+  assert.doesNotThrow(() => config_Validate({ ...base, hardwareMode: "auto" }));
   assert.throws(() => config_Validate({ ...base, port: 0 }), /Invalid port/);
   assert.throws(() => config_Validate({ ...base, hardwareMode: "tpu" }), /Invalid hardwareMode/);
   assert.throws(() => config_Validate({ ...base, asrLanguage: "fr" }), /Invalid asr\.language/);

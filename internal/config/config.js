@@ -165,10 +165,14 @@ export function config_Validate(config) {
   if (!Number.isInteger(config.port) || config.port < 1 || config.port > 65535) {
     throw new Error(`Invalid port: ${config.port}`);
   }
-  if (!CONFIG_SUPPORTED_HARDWARE.includes(config.hardwareMode)) {
-    throw new Error(
-      `Invalid hardwareMode "${config.hardwareMode}". Expected one of: ${CONFIG_SUPPORTED_HARDWARE.join(", ")}`
-    );
+  const hwMode = String(config.hardwareMode || "").trim().toLowerCase();
+  if (hwMode !== "auto") {
+    const parts = hwMode.split(",").map((s) => s.trim()).filter(Boolean);
+    if (parts.length === 0 || parts.some((p) => !["npu", "gpu", "cpu"].includes(p))) {
+      throw new Error(
+        `Invalid hardwareMode "${config.hardwareMode}". Expected "auto" or comma-separated subset of: npu, gpu, cpu`
+      );
+    }
   }
   if (!CONFIG_SUPPORTED_LANGUAGES.includes(config.asrLanguage)) {
     throw new Error(

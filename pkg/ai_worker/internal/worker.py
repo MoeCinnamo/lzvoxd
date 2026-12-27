@@ -14,6 +14,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import warnings
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -23,12 +24,14 @@ try:
         hardware_DetectDetails,
         hardware_ResolveFunAsrDevice,
         hardware_SelectDevice,
+        hardware_SelectDevices,
     )
 except ImportError:
     from hardware import (
         hardware_DetectDetails,
         hardware_ResolveFunAsrDevice,
         hardware_SelectDevice,
+        hardware_SelectDevices,
     )
 
 # Suppress benign SyntaxWarning emitted by third-party `jamo` package on Python 3.12+.
@@ -57,7 +60,8 @@ DEFAULT_ASR_MODEL = "iic/SenseVoiceSmall"
 
 _HW_DETAILS = hardware_DetectDetails()
 _AVAILABLE_DEVICES = _HW_DETAILS["available_devices"]
-_ACTIVE_DEVICE, _DID_FALLBACK = hardware_SelectDevice(HARDWARE_MODE, _AVAILABLE_DEVICES)
+_ACTIVE_DEVICES = hardware_SelectDevices(HARDWARE_MODE, _AVAILABLE_DEVICES)
+_ACTIVE_DEVICE = _ACTIVE_DEVICES[0]
 _ASR_CACHE: dict[str, object] = {}
 
 
@@ -65,7 +69,7 @@ def worker_ApplyConfig(cfg: dict) -> dict:
     """Apply loaded config.json fields to worker globals and return normalized settings."""
     global WORKER_HOST, WORKER_PORT, HARDWARE_MODE
     global DEFAULT_VOICE, DEFAULT_TTS_MODEL_PATH, PIPER_BIN, DEFAULT_ASR_MODEL
-    global _ACTIVE_DEVICE, _DID_FALLBACK
+    global _ACTIVE_DEVICE, _ACTIVE_DEVICES
 
     asr_cfg = cfg.get("asr") if isinstance(cfg.get("asr"), dict) else {}
     tts_cfg = cfg.get("tts") if isinstance(cfg.get("tts"), dict) else {}
@@ -77,7 +81,8 @@ def worker_ApplyConfig(cfg: dict) -> dict:
     DEFAULT_TTS_MODEL_PATH = str(tts_cfg.get("modelPath", ""))
     PIPER_BIN = str(tts_cfg.get("piperBin", "piper"))
     DEFAULT_ASR_MODEL = str(asr_cfg.get("model", "iic/SenseVoiceSmall"))
-    _ACTIVE_DEVICE, _DID_FALLBACK = hardware_SelectDevice(HARDWARE_MODE, _AVAILABLE_DEVICES)
+    _ACTIVE_DEVICES = hardware_SelectDevices(HARDWARE_MODE, _AVAILABLE_DEVICES)
+    _ACTIVE_DEVICE = _ACTIVE_DEVICES[0]
 
     return {
         "host": WORKER_HOST,
@@ -86,7 +91,7 @@ def worker_ApplyConfig(cfg: dict) -> dict:
         "voice": DEFAULT_VOICE,
         "asr_model": DEFAULT_ASR_MODEL,
         "selected_device": _ACTIVE_DEVICE,
-        "fallback": _DID_FALLBACK,
+        "selected_devices": _ACTIVE_DEVICES,
     }
 
 
@@ -198,8 +203,8 @@ class WorkerHandler(BaseHTTPRequestHandler):
                     "npu_backends": _HW_DETAILS["npu_backends"],
                     "gpu_backends": _HW_DETAILS["gpu_backends"],
                     "selected_device": _ACTIVE_DEVICE,
+                    "selected_devices": _ACTIVE_DEVICES,
                     "funasr_runtime": hardware_ResolveFunAsrDevice(_ACTIVE_DEVICE, _HW_DETAILS),
-                    "fallback": _DID_FALLBACK,
                     "default_voice": DEFAULT_VOICE,
                     "languages": ["zh", "en", "ja"],
                 },
@@ -271,14 +276,16 @@ def worker_Main() -> None:
         cfg["aiWorkerHost"] = args.host
     if args.port is not None:
         cfg["aiWorkerPort"] = args.port
-    worker_ApplyConfig(cfg)
+    try:
+        worker_ApplyConfig(cfg)
+    except (RuntimeError, ValueError) as exc:
+        worker_log("ERROR", str(exc))
+        sys.exit(1)
 
-    if _DID_FALLBACK:
-        worker_log("WARN", f"Requested hardware '{HARDWARE_MODE}' unavailable; selected '{_ACTIVE_DEVICE}'")
     worker_log(
         "INFO",
         f"Starting lzvoxd AI worker on http://{WORKER_HOST}:{WORKER_PORT} "
-        f"(device={_ACTIVE_DEVICE}, available={_AVAILABLE_DEVICES}, voice={DEFAULT_VOICE})",
+        f"(devices={_ACTIVE_DEVICES}, available={_AVAILABLE_DEVICES}, voice={DEFAULT_VOICE})",
     )
     server = ThreadingHTTPServer((WORKER_HOST, WORKER_PORT), WorkerHandler)
     try:
