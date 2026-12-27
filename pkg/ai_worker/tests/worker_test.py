@@ -101,17 +101,38 @@ class TestAiWorkerBlackBox(unittest.TestCase):
 
     def test_ensure_tts_model_uses_existing_file_and_rejects_traversal(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
-            model_file = os.path.join(tmpdir, "zh-CN-XiaoxiaoNeural.onnx")
+            model_file = os.path.join(tmpdir, "zh_CN-huayan-medium.onnx")
             with open(model_file, "wb") as fh:
                 fh.write(b"onnx")
             resolved = worker_EnsureTtsModel(
-                voice="zh-CN-XiaoxiaoNeural",
+                voice="zh_CN-huayan-medium",
                 model_source="modelscope",
                 models_dir=tmpdir,
             )
             self.assertEqual(os.path.realpath(resolved), os.path.realpath(model_file))
             with self.assertRaises(ValueError):
                 worker_EnsureTtsModel(voice="../evil", models_dir=tmpdir)
+
+    def test_ensure_tts_model_downloads_from_configured_repo(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            def _fake_download(repo_id: str, local_dir: str, model_source: str) -> str:
+                self.assertEqual(repo_id, "Trelis/piper-zh-cn-huayan-medium")
+                self.assertEqual(model_source, "modelscope")
+                os.makedirs(local_dir, exist_ok=True)
+                with open(os.path.join(local_dir, "model.onnx"), "wb") as fh:
+                    fh.write(b"onnx")
+                return local_dir
+
+            with patch("pkg.ai_worker.internal.worker._worker_downloadRepo", side_effect=_fake_download) as mock_dl:
+                resolved = worker_EnsureTtsModel(
+                    voice="zh_CN-huayan-medium",
+                    model_source="modelscope",
+                    models_dir=tmpdir,
+                    model_repo="Trelis/piper-zh-cn-huayan-medium",
+                )
+                self.assertTrue(resolved.endswith("model.onnx"))
+                self.assertTrue(os.path.exists(resolved))
+                mock_dl.assert_called_once()
 
 
 if __name__ == "__main__":
