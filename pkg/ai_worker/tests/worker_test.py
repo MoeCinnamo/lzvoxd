@@ -79,12 +79,44 @@ class TestAiWorkerBlackBox(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             local_dir = os.path.join(tmpdir, "iic__SenseVoiceSmall")
             os.makedirs(local_dir, exist_ok=True)
+            with open(os.path.join(local_dir, "config.yaml"), "w", encoding="utf-8") as fh:
+                fh.write("model: SenseVoiceSmall\n")
             with open(os.path.join(local_dir, "model.pt"), "wb") as fh:
                 fh.write(b"stub")
             with patch("pkg.ai_worker.internal.worker._worker_downloadRepo") as mock_dl:
                 resolved = worker_EnsureAsrModel("iic/SenseVoiceSmall", "modelscope", tmpdir)
                 self.assertEqual(os.path.realpath(resolved), os.path.realpath(local_dir))
                 mock_dl.assert_not_called()
+
+    def test_ensure_asr_model_redownloads_incomplete_dir(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            local_dir = os.path.join(tmpdir, "iic__SenseVoiceSmall")
+            os.makedirs(local_dir, exist_ok=True)
+            with open(os.path.join(local_dir, "partial.tmp"), "wb") as fh:
+                fh.write(b"incomplete")
+            with patch("pkg.ai_worker.internal.worker._worker_downloadRepo", return_value=local_dir) as mock_dl:
+                resolved = worker_EnsureAsrModel("iic/SenseVoiceSmall", "modelscope", tmpdir)
+                self.assertEqual(resolved, local_dir)
+                mock_dl.assert_called_once()
+
+    def test_apply_config_default_models_dir_and_explicit_override(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            base = os.path.join(tmpdir, "exec_models")
+            applied = worker_ApplyConfig(
+                {"hardwareMode": "cpu", "asr": {}, "tts": {}},
+                config_dir=tmpdir,
+                default_models_dir=base,
+            )
+            self.assertEqual(applied["asr_models_dir"], os.path.realpath(os.path.join(base, "asr")))
+            self.assertEqual(applied["tts_models_dir"], os.path.realpath(base))
+
+            overridden = worker_ApplyConfig(
+                {"hardwareMode": "cpu", "asr": {"modelsDir": "my_asr"}, "tts": {"modelsDir": "my_tts"}},
+                config_dir=tmpdir,
+                default_models_dir=base,
+            )
+            self.assertEqual(overridden["asr_models_dir"], os.path.realpath(os.path.join(tmpdir, "my_asr")))
+            self.assertEqual(overridden["tts_models_dir"], os.path.realpath(os.path.join(tmpdir, "my_tts")))
 
     def test_apply_config_separate_asr_and_tts_models_dirs(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
