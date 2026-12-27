@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import os
 import sys
+import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))
 
@@ -14,7 +16,12 @@ from pkg.ai_worker.include import (
     worker_LoadConfig,
     worker_SynthesizePiper,
 )
-from pkg.ai_worker.internal.worker import WorkerHandler
+from pkg.ai_worker.internal.worker import (
+    WorkerHandler,
+    worker_EnsureAsrModel,
+    worker_EnsureTtsModel,
+    worker_NormalizeModelSource,
+)
 
 
 class TestAiWorkerBlackBox(unittest.TestCase):
@@ -58,6 +65,53 @@ class TestAiWorkerBlackBox(unittest.TestCase):
         handler.end_headers = lambda: None
         handler.wfile = _DisconnectedWriter()
         handler._send_json(500, {"error": "boom"})
+
+    def test_normalize_model_source(self) -> None:
+        self.assertEqual(worker_NormalizeModelSource(None), "modelscope")
+        self.assertEqual(worker_NormalizeModelSource(""), "modelscope")
+        self.assertEqual(worker_NormalizeModelSource("ms"), "modelscope")
+        self.assertEqual(worker_NormalizeModelSource("huggingface"), "huggingface")
+        self.assertEqual(worker_NormalizeModelSource("hf"), "huggingface")
+        with self.assertRaises(ValueError):
+            worker_NormalizeModelSource("unknown-hub")
+
+    def test_ensure_asr_model_uses_existing_local_dir(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            local_dir = os.path.join(tmpdir, "iic__SenseVoiceSmall")
+            os.makedirs(local_dir, exist_ok=True)
+            with open(os.path.join(local_dir, "model.pt"), "wb") as fh:
+                fh.write(b"stub")
+            with patch("pkg.ai_worker.internal.worker._worker_downloadRepo") as mock_dl:
+                resolved = worker_EnsureAsrModel("iic/SenseVoiceSmall", "modelscope", tmpdir)
+                self.assertEqual(os.path.realpath(resolved), os.path.realpath(local_dir))
+                mock_dl.assert_not_called()
+
+    def test_apply_config_separate_asr_and_tts_models_dirs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            applied = worker_ApplyConfig(
+                {
+                    "hardwareMode": "cpu",
+                    "asr": {"modelsDir": "custom_asr"},
+                    "tts": {"modelsDir": "custom_tts"},
+                },
+                config_dir=tmpdir,
+            )
+            self.assertEqual(applied["asr_models_dir"], os.path.realpath(os.path.join(tmpdir, "custom_asr")))
+            self.assertEqual(applied["tts_models_dir"], os.path.realpath(os.path.join(tmpdir, "custom_tts")))
+
+    def test_ensure_tts_model_uses_existing_file_and_rejects_traversal(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            model_file = os.path.join(tmpdir, "zh-CN-XiaoxiaoNeural.onnx")
+            with open(model_file, "wb") as fh:
+                fh.write(b"onnx")
+            resolved = worker_EnsureTtsModel(
+                voice="zh-CN-XiaoxiaoNeural",
+                model_source="modelscope",
+                models_dir=tmpdir,
+            )
+            self.assertEqual(os.path.realpath(resolved), os.path.realpath(model_file))
+            with self.assertRaises(ValueError):
+                worker_EnsureTtsModel(voice="../evil", models_dir=tmpdir)
 
 
 if __name__ == "__main__":
