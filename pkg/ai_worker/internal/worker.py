@@ -63,9 +63,15 @@ _SUPPORTED_MODEL_SOURCES = {
     "hf": "huggingface",
 }
 _VOICE_MODEL_FILES = {
+    "xiao_ya": "zh_CN-huayan-medium.onnx",
+    "zh_CN-huayan-medium": "zh_CN-huayan-medium.onnx",
     "zh-CN-XiaoxiaoNeural": "zh-CN-XiaoxiaoNeural.onnx",
     "en-US-JennyNeural": "en-US-JennyNeural.onnx",
     "ja-JP-NanamiNeural": "ja-JP-NanamiNeural.onnx",
+}
+_VOICE_MODEL_REPOS = {
+    "xiao_ya": "Trelis/piper-zh-cn-huayan-medium",
+    "zh_CN-huayan-medium": "Trelis/piper-zh-cn-huayan-medium",
 }
 WORKER_HOST = "127.0.0.1"
 WORKER_PORT = 8001
@@ -218,12 +224,19 @@ def worker_EnsureTtsModel(
     if os.path.exists(candidate):
         return candidate
 
-    repo = str(model_repo or DEFAULT_TTS_MODEL_REPO).strip()
+    repo = str(model_repo or DEFAULT_TTS_MODEL_REPO or _VOICE_MODEL_REPOS.get(safe_voice, "")).strip()
     if repo:
         source = worker_NormalizeModelSource(model_source if model_source is not None else MODEL_SOURCE)
         target_dir = os.path.realpath(os.path.join(base_dir, "tts", _worker_safeModelSubdir(safe_voice)))
         if os.path.commonpath([base_dir, target_dir]) != base_dir:
             raise ValueError(f"Invalid TTS model download directory for voice '{safe_voice}'")
+        if os.path.isdir(target_dir):
+            for root, _dirs, files in os.walk(target_dir):
+                if model_file in files:
+                    return os.path.join(root, model_file)
+                for fname in files:
+                    if fname.endswith(".onnx"):
+                        return os.path.join(root, fname)
         _worker_downloadRepo(repo, target_dir, source)
         for root, _dirs, files in os.walk(target_dir):
             if model_file in files:

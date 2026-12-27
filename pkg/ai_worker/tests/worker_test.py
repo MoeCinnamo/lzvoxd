@@ -113,6 +113,22 @@ class TestAiWorkerBlackBox(unittest.TestCase):
             with self.assertRaises(ValueError):
                 worker_EnsureTtsModel(voice="../evil", models_dir=tmpdir)
 
+    def test_ensure_tts_model_xiao_ya_uses_default_chinese_repo(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            def _fake_download(repo_id: str, local_dir: str, model_source: str) -> str:
+                self.assertEqual(repo_id, "Trelis/piper-zh-cn-huayan-medium")
+                self.assertEqual(model_source, "modelscope")
+                os.makedirs(local_dir, exist_ok=True)
+                with open(os.path.join(local_dir, "model.onnx"), "wb") as fh:
+                    fh.write(b"onnx")
+                return local_dir
+
+            with patch("pkg.ai_worker.internal.worker._worker_downloadRepo", side_effect=_fake_download) as mock_dl:
+                resolved = worker_EnsureTtsModel(voice="xiao_ya", model_source="modelscope", models_dir=tmpdir)
+                self.assertTrue(resolved.endswith("model.onnx"))
+                self.assertTrue(os.path.exists(resolved))
+                mock_dl.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()

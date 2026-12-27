@@ -7,3 +7,4 @@ build_test/
 __pycache__/
 *.pyc
 tmp/
+pkg/ai_worker/models/
