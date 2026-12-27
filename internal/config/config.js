@@ -168,9 +168,9 @@ export function config_Validate(config) {
   const hwMode = String(config.hardwareMode || "").trim().toLowerCase();
   if (hwMode !== "auto" && hwMode !== "all") {
     const parts = hwMode.split(",").map((s) => s.trim()).filter(Boolean);
-    if (parts.length === 0 || parts.some((p) => !["npu", "gpu", "cpu"].includes(p))) {
+    if (parts.length === 0 || parts.some((p) => !/^(npu|gpu|cpu)(?::\d+)?$/.test(p))) {
       throw new Error(
-        `Invalid hardwareMode "${config.hardwareMode}". Expected "auto", "all", or comma-separated subset of: npu, gpu, cpu`
+        `Invalid hardwareMode "${config.hardwareMode}". Expected "auto", "all", or comma-separated list of npu[:N], gpu[:N], cpu[:N]`
       );
     }
   }

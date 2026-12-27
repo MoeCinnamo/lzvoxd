@@ -1,33 +1,63 @@
-"""Multi-vendor hardware detection and device selection.
+"""Multi-vendor hardware detection and indexed device selection.
 
 Priority order: NPU (OpenVINO) -> GPU (NVIDIA CUDA / AMD ROCm / Intel XPU / OpenVINO / DirectML) -> CPU.
-- "auto": selects the highest-priority available device (smart fallback).
+Supports indexed devices such as "gpu:0", "gpu:1", "npu:0", and multi-device lists like "npu,gpu:1".
+- "auto": selects the single highest-priority available device (smart fallback).
 - "all": selects ALL available local devices simultaneously.
-- explicit device(s) (e.g. "npu" or "npu,gpu"): raises RuntimeError if any requested device is unavailable.
+- explicit device(s): raises RuntimeError if any requested device is unavailable.
 """
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 HARDWARE_PRIORITY = ("npu", "gpu", "cpu")
+_TOKEN_RE = re.compile(r"^(npu|gpu|cpu)(?::(\d+))?$")
+
+
+def _hardware_isAvailable(requested: str, available_set: set[str]) -> bool:
+    if requested in available_set:
+        return True
+    match = _TOKEN_RE.match(requested)
+    if not match:
+        return False
+    kind, index = match.group(1), match.group(2)
+    if index is None:
+        return any(d == kind or d.startswith(f"{kind}:") for d in available_set)
+    if index == "0" and kind in available_set:
+        return True
+    return False
 
 
 def hardware_DetectDetails() -> dict[str, Any]:
-    """Probe OpenVINO, PyTorch (CUDA/ROCm/XPU), and ONNX Runtime providers."""
+    """Probe OpenVINO, PyTorch (CUDA/ROCm/XPU), and ONNX Runtime providers including indices."""
     available: list[str] = []
     gpu_backends: list[str] = []
     npu_backends: list[str] = []
+    gpu_indices: list[str] = []
+    npu_indices: list[str] = []
 
     try:
         import openvino as ov  # type: ignore
 
         core = ov.Core()
         ov_devices = [str(d).upper() for d in core.available_devices]
-        if any("NPU" in d for d in ov_devices):
-            npu_backends.append("openvino-npu")
-        if any("GPU" in d for d in ov_devices):
-            gpu_backends.append("openvino-gpu")
+        for dev in ov_devices:
+            if dev.startswith("NPU"):
+                idx = dev.split(".")[1] if "." in dev else "0"
+                token = f"npu:{idx}" if idx.isdigit() else "npu:0"
+                if token not in npu_indices:
+                    npu_indices.append(token)
+                if "openvino-npu" not in npu_backends:
+                    npu_backends.append("openvino-npu")
+            elif dev.startswith("GPU"):
+                idx = dev.split(".")[1] if "." in dev else "0"
+                token = f"gpu:{idx}" if idx.isdigit() else "gpu:0"
+                if token not in gpu_indices:
+                    gpu_indices.append(token)
+                if "openvino-gpu" not in gpu_backends:
+                    gpu_backends.append("openvino-gpu")
     except Exception:
         pass
 
@@ -35,12 +65,21 @@ def hardware_DetectDetails() -> dict[str, Any]:
         import torch  # type: ignore
 
         if torch.cuda.is_available():
-            if getattr(torch.version, "hip", None):
-                gpu_backends.append("rocm")
-            else:
-                gpu_backends.append("cuda")
+            backend = "rocm" if getattr(torch.version, "hip", None) else "cuda"
+            if backend not in gpu_backends:
+                gpu_backends.append(backend)
+            for idx in range(torch.cuda.device_count()):
+                token = f"gpu:{idx}"
+                if token not in gpu_indices:
+                    gpu_indices.append(token)
         if hasattr(torch, "xpu") and torch.xpu.is_available():
-            gpu_backends.append("xpu")
+            if "xpu" not in gpu_backends:
+                gpu_backends.append("xpu")
+            count = torch.xpu.device_count() if hasattr(torch.xpu, "device_count") else 1
+            for idx in range(count):
+                token = f"gpu:{idx}"
+                if token not in gpu_indices:
+                    gpu_indices.append(token)
     except Exception:
         pass
 
@@ -59,10 +98,16 @@ def hardware_DetectDetails() -> dict[str, Any]:
     except Exception:
         pass
 
-    if npu_backends:
-        available.append("npu")
-    if gpu_backends:
-        available.append("gpu")
+    if npu_indices:
+        available.extend(sorted(npu_indices))
+    elif npu_backends:
+        available.append("npu:0")
+
+    if gpu_indices:
+        available.extend(sorted(gpu_indices))
+    elif gpu_backends:
+        available.append("gpu:0")
+
     available.append("cpu")
 
     return {
@@ -73,7 +118,7 @@ def hardware_DetectDetails() -> dict[str, Any]:
 
 
 def hardware_DetectAvailable() -> list[str]:
-    """Return ordered list of available logical device classes."""
+    """Return ordered list of available logical device identifiers."""
     return hardware_DetectDetails()["available_devices"]
 
 
@@ -90,9 +135,9 @@ def hardware_ParseMode(preferred: str = "all") -> tuple[str, list[str]]:
         item = part.strip()
         if not item:
             continue
-        if item not in HARDWARE_PRIORITY:
+        if not _TOKEN_RE.match(item):
             raise ValueError(
-                f"Invalid hardware device '{item}'. Expected 'auto', 'all', or comma-separated list of {list(HARDWARE_PRIORITY)}."
+                f"Invalid hardware device '{item}'. Expected 'auto', 'all', or comma-separated list of npu[:N], gpu[:N], cpu[:N]."
             )
         if item not in requested:
             requested.append(item)
@@ -103,51 +148,61 @@ def hardware_ParseMode(preferred: str = "all") -> tuple[str, list[str]]:
 
 
 def hardware_SelectDevices(preferred: str = "all", available: list[str] | None = None) -> list[str]:
-    """Select active device(s).
-
-    - "auto": returns single highest-priority available device (NPU -> GPU -> CPU).
-    - "all": returns all available local devices ordered NPU -> GPU -> CPU.
-    - explicit (single or comma-separated): raises RuntimeError if any requested device is missing.
-    """
-    avail = set(d.lower() for d in (available or hardware_DetectAvailable()))
-    avail.add("cpu")
+    """Select active device(s), supporting indexed tokens like 'gpu:1'."""
+    avail_list = [d.strip().lower() for d in (available or hardware_DetectAvailable())]
+    if not _hardware_isAvailable("cpu", set(avail_list)):
+        avail_list.append("cpu")
+    avail_set = set(avail_list)
 
     mode, requested = hardware_ParseMode(preferred)
     if mode == "all":
-        return [d for d in HARDWARE_PRIORITY if d in avail]
+        ordered: list[str] = []
+        for kind in HARDWARE_PRIORITY:
+            for dev in avail_list:
+                if (dev == kind or dev.startswith(f"{kind}:")) and dev not in ordered:
+                    ordered.append(dev)
+        return ordered
+
     if mode == "auto":
-        for d in HARDWARE_PRIORITY:
-            if d in avail:
-                return [d]
+        for kind in HARDWARE_PRIORITY:
+            for dev in avail_list:
+                if dev == kind or dev.startswith(f"{kind}:"):
+                    return [dev]
         return ["cpu"]
 
-    missing = [d for d in requested if d not in avail]
+    missing = [d for d in requested if not _hardware_isAvailable(d, avail_set)]
     if missing:
         raise RuntimeError(
-            f"Requested hardware device(s) unavailable: {', '.join(missing)} (available: {', '.join(sorted(avail))})"
+            f"Requested hardware device(s) unavailable: {', '.join(missing)} (available: {', '.join(sorted(avail_set))})"
         )
     return requested
 
 
 def hardware_SelectDevice(preferred: str = "all", available: list[str] | None = None) -> tuple[str, bool]:
     """Return (primary_device, fallback). Raises RuntimeError when explicit device is unavailable."""
-    avail = set(d.lower() for d in (available or hardware_DetectAvailable()))
-    avail.add("cpu")
+    avail_list = [d.strip().lower() for d in (available or hardware_DetectAvailable())]
     mode, _ = hardware_ParseMode(preferred)
-    devices = hardware_SelectDevices(preferred, list(avail))
-    fallback = mode == "auto" and devices[0] != HARDWARE_PRIORITY[0]
-    return devices[0], fallback
+    devices = hardware_SelectDevices(preferred, avail_list)
+    primary = devices[0]
+    fallback = mode == "auto" and not (primary == HARDWARE_PRIORITY[0] or primary.startswith(f"{HARDWARE_PRIORITY[0]}:"))
+    return primary, fallback
 
 
 def hardware_ResolveFunAsrDevice(selected_device: str, details: dict[str, Any] | None = None) -> str:
-    """Map logical device selection to a safe PyTorch device string for FunASR."""
+    """Map logical or indexed device selection (e.g. 'gpu:1') to a safe PyTorch device string."""
     info = details or hardware_DetectDetails()
     gpu_backends = set(info.get("gpu_backends", []))
 
-    if selected_device == "gpu":
+    match = _TOKEN_RE.match(selected_device.strip().lower())
+    if not match:
+        return "cpu"
+    kind, index = match.group(1), match.group(2)
+    idx = index if index is not None else "0"
+
+    if kind == "gpu":
         if "cuda" in gpu_backends or "rocm" in gpu_backends:
-            return "cuda:0"
+            return f"cuda:{idx}"
         if "xpu" in gpu_backends:
-            return "xpu"
+            return f"xpu:{idx}"
         return "cpu"
     return "cpu"

@@ -1,9 +1,32 @@
 import { logger_Info } from "../logger/logger.js";
 
 export const HARDWARE_PRIORITY = ["npu", "gpu", "cpu"];
+const HARDWARE_TOKEN_RE = /^(npu|gpu|cpu)(?::(\d+))?$/;
 
 /**
- * Parses a hardware mode string ("auto", "all", single device, or comma-separated list like "npu,gpu").
+ * Checks whether an available device list satisfies a requested device token (e.g. "gpu" or "gpu:1").
+ * @param {string} requested - Normalized device token.
+ * @param {Set<string>} availableSet - Lowercase available device identifiers.
+ * @returns {boolean} True when available.
+ */
+function hardware_isAvailable(requested, availableSet) {
+  if (availableSet.has(requested)) return true;
+  const match = requested.match(HARDWARE_TOKEN_RE);
+  if (!match) return false;
+  const [, kind, index] = match;
+  if (index === undefined) {
+    for (const avail of availableSet) {
+      if (avail === kind || avail.startsWith(`${kind}:`)) return true;
+    }
+    return false;
+  }
+  if (index === "0" && availableSet.has(kind)) return true;
+  return false;
+}
+
+/**
+ * Parses a hardware mode string ("auto", "all", single device, indexed device like "gpu:1",
+ * or comma-separated list like "npu,gpu:1").
  * @param {string} preferred - Raw hardwareMode setting.
  * @returns {{ mode: "auto" | "all" | "explicit", requested: string[] }} Parsed mode.
  */
@@ -21,9 +44,9 @@ export function hardware_ParseMode(preferred = "all") {
     .filter(Boolean);
   const unique = [];
   for (const part of parts) {
-    if (!HARDWARE_PRIORITY.includes(part)) {
+    if (!HARDWARE_TOKEN_RE.test(part)) {
       throw new Error(
-        `Invalid hardware device "${part}". Expected "auto", "all", or a comma-separated list of: ${HARDWARE_PRIORITY.join(", ")}`
+        `Invalid hardware device "${part}". Expected "auto", "all", or comma-separated list of npu[:N], gpu[:N], cpu[:N]`
       );
     }
     if (!unique.includes(part)) unique.push(part);
@@ -38,47 +61,57 @@ export function hardware_ParseMode(preferred = "all") {
  * Resolves active hardware backends.
  * - "auto": selects the highest-priority available device (NPU -> GPU -> CPU).
  * - "all": uses all available local devices simultaneously (ordered NPU -> GPU -> CPU).
- * - explicit device(s) (e.g. "npu" or "npu,gpu"): requires every requested device to be
- *   available; throws an Error if any requested device is missing.
+ * - explicit device(s) (e.g. "npu", "gpu:1", "npu,gpu:0"): requires every requested device
+ *   to be available; throws an Error if any requested device is missing.
  * @param {string} preferred - Requested hardware mode.
  * @param {string[]} available - Available devices reported by the AI worker.
  * @returns {{ selected: string, devices: string[], fallback: boolean, candidates: string[] }}
  */
 export function hardware_Select(preferred, available = ["cpu"]) {
-  const normalizedAvailable = new Set(available.map((item) => String(item).toLowerCase()));
-  normalizedAvailable.add("cpu");
+  const normalizedAvailable = new Set(available.map((item) => String(item).trim().toLowerCase()));
+  if (!hardware_isAvailable("cpu", normalizedAvailable)) {
+    normalizedAvailable.add("cpu");
+  }
 
   const { mode, requested } = hardware_ParseMode(preferred);
 
   if (mode === "all") {
-    const devices = HARDWARE_PRIORITY.filter((dev) => normalizedAvailable.has(dev));
-    const selected = devices[0] || "cpu";
-    logger_Info(`Selected hardware backends (all): ${devices.join(", ")}`);
-    return { selected, devices, fallback: false, candidates: [...HARDWARE_PRIORITY] };
+    const ordered = [];
+    for (const kind of HARDWARE_PRIORITY) {
+      for (const dev of normalizedAvailable) {
+        if ((dev === kind || dev.startsWith(`${kind}:`)) && !ordered.includes(dev)) {
+          ordered.push(dev);
+        }
+      }
+    }
+    const selected = ordered[0] || "cpu";
+    logger_Info(`Selected hardware backends (all): ${ordered.join(", ")}`);
+    return { selected, devices: ordered, fallback: false, candidates: [...HARDWARE_PRIORITY] };
   }
 
   if (mode === "auto") {
     for (let i = 0; i < HARDWARE_PRIORITY.length; i += 1) {
-      const candidate = HARDWARE_PRIORITY[i];
-      if (normalizedAvailable.has(candidate)) {
-        const fallback = i > 0;
-        logger_Info(`Selected hardware backend (auto): ${candidate}`);
-        return { selected: candidate, devices: [candidate], fallback, candidates: [...HARDWARE_PRIORITY] };
+      const kind = HARDWARE_PRIORITY[i];
+      for (const dev of normalizedAvailable) {
+        if (dev === kind || dev.startsWith(`${kind}:`)) {
+          const fallback = i > 0;
+          logger_Info(`Selected hardware backend (auto): ${dev}`);
+          return { selected: dev, devices: [dev], fallback, candidates: [...HARDWARE_PRIORITY] };
+        }
       }
     }
     return { selected: "cpu", devices: ["cpu"], fallback: true, candidates: [...HARDWARE_PRIORITY] };
   }
 
-  const missing = requested.filter((dev) => !normalizedAvailable.has(dev));
+  const missing = requested.filter((dev) => !hardware_isAvailable(dev, normalizedAvailable));
   if (missing.length > 0) {
     throw new Error(
       `Requested hardware device(s) unavailable: ${missing.join(", ")} (available: ${[...normalizedAvailable].join(", ")})`
     );
   }
 
-  const devices = requested;
-  logger_Info(`Selected hardware backends: ${devices.join(", ")}`);
-  return { selected: devices[0], devices, fallback: false, candidates: devices };
+  logger_Info(`Selected hardware backends: ${requested.join(", ")}`);
+  return { selected: requested[0], devices: requested, fallback: false, candidates: requested };
 }
 
 /**

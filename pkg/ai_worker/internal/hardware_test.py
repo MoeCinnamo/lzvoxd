@@ -38,10 +38,18 @@ class TestAiWorkerHardwareWhiteBox(unittest.TestCase):
         with self.assertRaises(ValueError):
             hardware_ParseMode("tpu")
 
+    def test_indexed_multi_gpu_selection(self) -> None:
+        self.assertEqual(hardware_SelectDevices("gpu:1", ["gpu:0", "gpu:1", "cpu"]), ["gpu:1"])
+        self.assertEqual(hardware_SelectDevices("all", ["npu:0", "gpu:0", "gpu:1", "cpu"]), ["npu:0", "gpu:0", "gpu:1", "cpu"])
+        self.assertEqual(hardware_SelectDevices("gpu", ["gpu:0", "gpu:1", "cpu"]), ["gpu"])
+        with self.assertRaises(RuntimeError):
+            hardware_SelectDevices("gpu:2", ["gpu:0", "gpu:1", "cpu"])
+
     def test_resolve_funasr_device_multi_vendor(self) -> None:
         self.assertEqual(hardware_ResolveFunAsrDevice("gpu", {"gpu_backends": ["cuda"]}), "cuda:0")
+        self.assertEqual(hardware_ResolveFunAsrDevice("gpu:1", {"gpu_backends": ["cuda"]}), "cuda:1")
         self.assertEqual(hardware_ResolveFunAsrDevice("gpu", {"gpu_backends": ["rocm"]}), "cuda:0")
-        self.assertEqual(hardware_ResolveFunAsrDevice("gpu", {"gpu_backends": ["xpu"]}), "xpu")
+        self.assertEqual(hardware_ResolveFunAsrDevice("gpu:1", {"gpu_backends": ["xpu"]}), "xpu:1")
         self.assertEqual(hardware_ResolveFunAsrDevice("gpu", {"gpu_backends": ["openvino-gpu"]}), "cpu")
         self.assertEqual(hardware_ResolveFunAsrDevice("gpu", {"gpu_backends": ["directml"]}), "cpu")
         self.assertEqual(hardware_ResolveFunAsrDevice("npu", {"npu_backends": ["openvino-npu"]}), "cpu")
