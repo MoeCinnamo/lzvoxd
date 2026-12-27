@@ -6,7 +6,7 @@ set -eu
 # Black-box tests: tests/*/*.test.js
 # On Windows, execute via MSYS2.
 
-echo "[INFO] Running Go-style white-box and black-box tests"
+echo "[INFO] Running white-box and black-box tests"
 if [ "${COVERAGE:-0}" = "1" ]; then
   mkdir -p coverage
   node --test --experimental-test-coverage \

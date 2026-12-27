@@ -1,4 +1,4 @@
-# lzvoxd（智声）
+# 智声
 
 [xiaozhi-esp32](https://github.com/78/xiaozhi-esp32) プロトコル（`HTTP OTA`、`WebSocket v1/v2/v3`、デュアルバージョン `MCP`）に対応した軽量・単一デバイス向け Node.js バックエンドです。
 

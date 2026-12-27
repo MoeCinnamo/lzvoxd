@@ -1,6 +1,6 @@
 # lzvoxd（智声）架构与目录结构
 
-## 1. 目录结构（保留 Go 风格）
+## 1. 目录结构
 
 ```text
 xiaozhi-server-node/

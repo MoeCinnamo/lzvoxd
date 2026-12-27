@@ -1,4 +1,4 @@
-# lzvoxd（智聲）
+# 智聲
 
 輕量級、單裝置 Node.js 後端，相容 [xiaozhi-esp32](https://github.com/78/xiaozhi-esp32) 協定（`HTTP OTA`、`WebSocket v1/v2/v3` 及雙版本 `MCP`）。
 

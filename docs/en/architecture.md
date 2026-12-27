@@ -1,6 +1,6 @@
 # lzvoxd Architecture & Directory Layout
 
-## 1. Directory Layout (Go-Style)
+## 1. Directory Layout
 
 ```text
 xiaozhi-server-node/

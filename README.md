@@ -1,4 +1,4 @@
-# lzvoxd (智声)
+# lzvoxd
 
 A lightweight, single-device Node.js backend compatible with the [xiaozhi-esp32](https://github.com/78/xiaozhi-esp32) protocol (`HTTP OTA`, `WebSocket v1/v2/v3`, and dual-version `MCP`).
 
