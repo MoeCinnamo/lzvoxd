@@ -112,30 +112,44 @@ export function session_Create(ws, config, headers = {}) {
     }
   }
 
-  async function session_processUtterance() {
-    const captured = audioFrames;
-    audioFrames = [];
-    if (captured.length === 0) return;
+  async function session_processUtterance(textInput = null) {
+    const isTextInput = typeof textInput === "string";
+    let captured = [];
+    let userText = "";
+    if (isTextInput) {
+      userText = textInput.trim();
+      if (!userText) return;
+      listening = false;
+      audioFrames = [];
+    } else {
+      captured = audioFrames;
+      audioFrames = [];
+      if (captured.length === 0) return;
+    }
 
     session_cancelActiveTurn();
     const controller = new AbortController();
     activeAbort = controller;
 
     try {
-      const wav = await audio_DecodeOpusFramesToWav(captured, {
-        ffmpegPath: config.ffmpegPath,
-        inputSampleRate: config.audioInputSampleRate,
-        frameDurationMs: audioFrameDurationMs,
-      });
-      const asrResult = await asr_Transcribe(wav, config, controller.signal);
-      if (controller.signal.aborted || !asrResult.text) {
-        logger_Info(`Empty ASR result for session ${sessionId}`);
-        return;
+      if (!isTextInput) {
+        const wav = await audio_DecodeOpusFramesToWav(captured, {
+          ffmpegPath: config.ffmpegPath,
+          inputSampleRate: config.audioInputSampleRate,
+          frameDurationMs: audioFrameDurationMs,
+        });
+        const asrResult = await asr_Transcribe(wav, config, controller.signal);
+        if (controller.signal.aborted || !asrResult.text) {
+          logger_Info(`Empty ASR result for session ${sessionId}`);
+          return;
+        }
+        logger_Info(`ASR [${asrResult.language}/${asrResult.device}]: ${asrResult.text}`);
+        userText = asrResult.text;
       }
 
-      logger_Info(`ASR [${asrResult.language}/${asrResult.device}]: ${asrResult.text}`);
-      session_sendJson({ session_id: sessionId, type: "stt", text: asrResult.text });
-      history.push({ role: "user", content: asrResult.text });
+      if (controller.signal.aborted) return;
+      session_sendJson({ session_id: sessionId, type: "stt", text: userText });
+      history.push({ role: "user", content: userText });
 
       speaking = true;
       session_sendJson({ session_id: sessionId, type: "llm", emotion: "happy", text: "🙂" });
@@ -224,7 +238,13 @@ export function session_Create(ws, config, headers = {}) {
           logger_Info(`Listening stopped (${audioFrames.length} frames) for session ${sessionId}`);
           await session_processUtterance();
         } else if (msg.state === "detect") {
-          logger_Info(`Wake word detected: ${msg.text || ""} (session=${sessionId})`);
+          const text = typeof msg.text === "string" ? msg.text.trim() : "";
+          if (!text) break;
+          if (text === "唤醒" || config.wakeWords.includes(text)) {
+            logger_Info(`Wake word detected: ${text} (session=${sessionId})`);
+          } else {
+            await session_processUtterance(text);
+          }
         }
         break;
       }

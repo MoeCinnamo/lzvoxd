@@ -5,6 +5,7 @@ export const CONFIG_DEFAULT_PATH = "config.json";
 export const CONFIG_DEFAULT_HOST = "0.0.0.0";
 export const CONFIG_DEFAULT_PORT = 27321;
 export const CONFIG_DEFAULT_AI_WORKER_PORT = 27322;
+export const CONFIG_DEFAULT_WAKE_WORDS = Object.freeze(["你好，小智"]);
 export const CONFIG_DEFAULT_VOICE = "zh_CN-huayan-medium";
 export const CONFIG_DEFAULT_TTS_MODEL_REPO = "Trelis/piper-zh-cn-huayan-medium";
 export const CONFIG_SUPPORTED_LANGUAGES = ["auto", "zh", "en", "ja"];
@@ -56,6 +57,15 @@ function config_toFloat(raw, fallback) {
   if (raw === undefined || raw === null || raw === "") return fallback;
   const parsed = Number.parseFloat(String(raw));
   return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function config_parseWakeWords(raw) {
+  if (raw === undefined) return [...CONFIG_DEFAULT_WAKE_WORDS];
+  const values = Array.isArray(raw) ? raw : [raw];
+  if (values.length === 0 || values.some((word) => typeof word !== "string" || !word.trim())) {
+    throw new Error('Invalid wakeWords. Expected a non-empty string or an array of non-empty strings');
+  }
+  return [...new Set(values.map((word) => word.trim()))];
 }
 
 /**
@@ -127,6 +137,7 @@ export function config_Load(argv = [], cwd = config_ResolveExecDir()) {
     wsPublicUrl: String(flags["ws-url"] ?? jsonCfg.wsPublicUrl ?? ""),
     authToken: String(flags.token ?? jsonCfg.authToken ?? ""),
     protocolVersion: config_toInt(jsonCfg.protocolVersion, 1),
+    wakeWords: config_parseWakeWords(jsonCfg.wakeWords),
     timezoneOffset: config_toInt(jsonCfg.timezoneOffset, 480),
     hardwareMode: String(flags.hardware ?? jsonCfg.hardwareMode ?? "auto").toLowerCase(),
     modelSource: String(jsonCfg.modelSource ?? "modelscope").trim().toLowerCase() || "modelscope",
@@ -193,6 +204,13 @@ export function config_Validate(config) {
   }
   if (![1, 2, 3].includes(config.protocolVersion)) {
     throw new Error(`Invalid protocolVersion "${config.protocolVersion}". Expected 1, 2, or 3`);
+  }
+  if (
+    !Array.isArray(config.wakeWords) ||
+    config.wakeWords.length === 0 ||
+    config.wakeWords.some((word) => typeof word !== "string" || !word.trim())
+  ) {
+    throw new Error("Invalid wakeWords. Expected an array of non-empty strings");
   }
   if (!CONFIG_SUPPORTED_MODEL_SOURCES.includes(config.modelSource)) {
     throw new Error(

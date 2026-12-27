@@ -29,6 +29,7 @@
 | `wsPublicUrl` | `""` | `--ws-url` | 覆盖 OTA 返回的 WebSocket URL |
 | `authToken` | `""` | `--token` | 可选 WS Bearer 鉴权 Token |
 | `protocolVersion` | `1` | — | `1`、`2` 或 `3` |
+| `wakeWords` | `["你好，小智"]` | — | 单个唤醒词字符串或唤醒词数组，如 `["你好，小智", "你好，小美"]`；匹配项作为唤醒事件，其他非空文字进入对话 |
 | `timezoneOffset` | `480` | — | OTA `server_time` 时区偏移（分钟） |
 | `hardwareMode` | `"auto"` | `--hardware` | `auto`、`npu`、`gpu`、`cpu` |
 | `aiWorkerAutoStart` | `true` | — | 仅在显式设为 `false` 时关闭 |
