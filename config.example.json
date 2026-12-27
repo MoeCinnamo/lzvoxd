@@ -5,6 +5,7 @@
   "wsPublicUrl": "",
   "authToken": "",
   "protocolVersion": 1,
+  "wakeWords": ["你好，小智"],
   "timezoneOffset": 480,
   "hardwareMode": "all",
   "modelSource": "modelscope",

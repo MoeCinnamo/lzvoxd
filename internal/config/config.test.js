@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
 
 import {
   CONFIG_DEFAULT_AI_WORKER_PORT,
   CONFIG_DEFAULT_PORT,
+  CONFIG_DEFAULT_WAKE_WORDS,
   config_Load,
   config_ResolveExecDir,
   config_Validate,
@@ -31,6 +35,7 @@ test("config_Load loads config.example.json and applies CLI overrides", () => {
   assert.equal(fromFile.modelSource, "modelscope");
   assert.equal(fromFile.asrModelsDir, "");
   assert.equal(fromFile.ttsModelsDir, "");
+  assert.deepEqual(fromFile.wakeWords, CONFIG_DEFAULT_WAKE_WORDS);
 
   const overridden = config_Load([
     "--config", "config.example.json",
@@ -42,6 +47,21 @@ test("config_Load loads config.example.json and applies CLI overrides", () => {
   assert.equal(overridden.port, 9012);
   assert.equal(overridden.hardwareMode, "npu");
   assert.equal(overridden.asrLanguage, "ja");
+});
+
+test("config_Load supports one or multiple configured wake words", () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "lzvoxd-wake-words-"));
+  const configPath = path.join(tempDir, "config.json");
+
+  try {
+    fs.writeFileSync(configPath, JSON.stringify({ wakeWords: ["你好，小智", "你好，小美"] }));
+    assert.deepEqual(config_Load(["--config", configPath]).wakeWords, ["你好，小智", "你好，小美"]);
+
+    fs.writeFileSync(configPath, JSON.stringify({ wakeWords: "你好，小智" }));
+    assert.deepEqual(config_Load(["--config", configPath]).wakeWords, ["你好，小智"]);
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
 });
 
 test("config_Load rejects missing explicit config path", () => {
@@ -63,4 +83,5 @@ test("config_Validate accepts multi-device hardwareMode and rejects invalid valu
   assert.doesNotThrow(() => config_Validate({ ...base, llmApiMode: "chat" }));
   assert.doesNotThrow(() => config_Validate({ ...base, llmApiMode: "responses" }));
   assert.throws(() => config_Validate({ ...base, llmApiMode: "auto" }), /Invalid llm\.apiMode/);
+  assert.throws(() => config_Validate({ ...base, wakeWords: [] }), /Invalid wakeWords/);
 });

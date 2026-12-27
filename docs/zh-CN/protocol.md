@@ -76,7 +76,7 @@
 | `hello` | `version`、`features.mcp` | 协商 `protocolVersion`（`1\|2\|3`），回复 `hello`（含 `transport: "websocket"`、`session_id`、`audio_params`）；若 `features.mcp` 为真则异步执行 `mcp_Warmup`。 |
 | `listen` | `state: "start"` | 取消当前轮次，置 `listening = true`，清空音频帧缓冲。 |
 | `listen` | `state: "stop"` | 置 `listening = false`，触发 `session_processUtterance()`。 |
-| `listen` | `state: "detect"` | 记录唤醒词日志（`msg.text`）。 |
+| `listen` | `state: "detect"` | 空文本不处理；配置的 `wakeWords` 或客户端 `"唤醒"` 控制标记只记录唤醒日志，其他非空 `msg.text` 作为文字输入进入 LLM/TTS。 |
 | `abort` | `reason` | 清空监听状态与缓冲，立即取消 LLM/TTS。 |
 | `mcp` | `payload` | 转发 JSON-RPC 响应给 `mcp_HandleResponse`。 |
 

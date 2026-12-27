@@ -124,7 +124,7 @@ Piper TTS 模型路径解析顺序：优先使用 `tts.modelPath`，否则查找
 2. **WebSocket 握手**：设备连接 `wsPath` 并发送 `hello`（可协商 `version` `1 | 2 | 3`）→ 服务端返回 `hello`（含 `session_id` 与 `audio_params`：`opus`、`audio.outputSampleRate`、单声道、`audio.frameDurationMs`）。
 3. **可选 MCP 预热**：若 `hello.features.mcp` 为真，`mcp_Warmup` 发起 `server/discover`（`2026-07-28`）；收到 `-32601` 错误时降级到 `initialize`（`2024-11-05`），随后分页拉取 `tools/list`（最多 10 页）。
 4. **单轮语音对话**：
-   - 收到 `listen`（`state: "start"`）时取消当前输出并缓存二进制 Opus 帧（`state: "detect"` 记录唤醒词日志）。
+   - 收到 `listen`（`state: "start"`）时取消当前输出并缓存二进制 Opus 帧；`state: "detect"` 中匹配 `wakeWords` 的内容仅记录唤醒事件，其他非空文字进入 LLM/TTS。
    - 二进制协议帧（`internal/protocol/packet.js`）：
      - `v1`：裸 Opus 载荷。
      - `v2`：16 字节头（`uint16` version、`uint16` type、`uint32` reserved、`uint32` timestamp、`uint32` payload size）+ 载荷。
