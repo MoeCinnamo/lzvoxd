@@ -210,11 +210,14 @@ class WorkerHandler(BaseHTTPRequestHandler):
 
     def _send_json(self, status: int, body: dict) -> None:
         raw = json.dumps(body, ensure_ascii=False).encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(raw)))
-        self.end_headers()
-        self.wfile.write(raw)
+        try:
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            worker_log("WARN", f"Client disconnected while sending JSON response (status={status})")
 
     def _read_json(self) -> dict:
         length = int(self.headers.get("Content-Length", "0"))
@@ -279,13 +282,16 @@ class WorkerHandler(BaseHTTPRequestHandler):
                     re.sub(r"[^A-Za-z0-9_-]", "", str(voice)),
                     fallback=DEFAULT_VOICE,
                 )
-                self.send_response(200)
-                self.send_header("Content-Type", "audio/wav")
-                self.send_header("Content-Length", str(len(audio)))
-                self.send_header("X-Sample-Rate", str(int(sr)))
-                self.send_header("X-Voice", safe_header_voice)
-                self.end_headers()
-                self.wfile.write(audio)
+                try:
+                    self.send_response(200)
+                    self.send_header("Content-Type", "audio/wav")
+                    self.send_header("Content-Length", str(len(audio)))
+                    self.send_header("X-Sample-Rate", str(int(sr)))
+                    self.send_header("X-Voice", safe_header_voice)
+                    self.end_headers()
+                    self.wfile.write(audio)
+                except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                    worker_log("WARN", "Client disconnected while sending TTS audio response")
             except ValueError as exc:
                 self._send_json(400, {"error": str(exc)})
             except Exception as exc:
