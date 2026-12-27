@@ -61,9 +61,19 @@ xiaozhi-server-node/
 │   └── ja-JP/                    # architecture.md, protocol.md, audio-and-ai.md, configuration-and-operations.md
 ├── pkg/
 │   └── ai_worker/
-│       ├── hardware.py           # OpenVINO NPU -> GPU -> CPU 検出・フォールバック
-│       ├── requirements.txt      # Python Worker 依存パッケージ
-│       └── worker.py             # メインプロセス管理のローカル HTTP Worker（/health, /asr, /tts）
+│       ├── __init__.py           # include/ からの公開再エクスポート
+│       ├── include/
+│       │   └── __init__.py       # メインプロジェクト向け公開インタフェース
+│       ├── internal/
+│       │   ├── __init__.py
+│       │   ├── hardware.py       # マルチベンダー NPU/GPU/CPU 検出とインデックス指定
+│       │   ├── hardware_test.py  # ホワイトボックス単体テスト
+│       │   └── worker.py         # メインプロセス管理のローカル HTTP Worker（/health, /asr, /tts）
+│       ├── tests/
+│       │   └── worker_test.py    # include/ 経由のブラックボックステスト
+│       ├── scripts/
+│       │   └── test.sh           # 独立テスト・カバレッジスクリプト
+│       └── requirements.txt      # Python Worker 依存パッケージ
 ├── scripts/
 │   ├── build.sh                  # POSIX 構文チェック・SEA 設定スクリプト（Windows は MSYS2）
 │   └── test.sh                   # POSIX ホワイト/ブラックボックステスト（Windows は MSYS2）
@@ -133,7 +143,7 @@ Piper TTS のモデル探索順：`tts.modelPath` が指定されていれば優
   - `node` / `node.exe` によるスクリプト実行：`process.cwd()`
 - **検証ルール（`config_Validate`）**：
   - `port`: 整数 `1..65535`
-  - `hardwareMode`: `auto | npu | gpu | cpu`
+  - `hardwareMode`: `all`（既定）、`auto`、またはカンマ区切りの `npu[:N]`、`gpu[:N]`、`cpu[:N]`
   - `asr.language`: `auto | zh | en | ja`
   - `tts.language`: `zh | en | ja`
   - `protocolVersion`: `1 | 2 | 3`

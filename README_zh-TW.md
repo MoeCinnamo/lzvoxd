@@ -13,8 +13,8 @@
 - **本機語音（中文 / 英語 / 日語）**：
   - 語音辨識（ASR）：**FunASR**（本機 Python Worker）
   - 語音合成（TTS）：**Piper TTS**（預設語音：**Xiao Ya**，支援使用者自行選擇）
-- **OpenAI 相容大型語言模型介面**：串流呼叫 `/v1/chat/completions`，透過 `LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL` 設定。
-- **硬體智慧降級**：依 `NPU (OpenVINO) -> GPU -> CPU` 順序自動選擇，亦支援使用者指定（`HARDWARE_MODE=auto|npu|gpu|cpu`）。
+- **OpenAI 相容大型語言模型介面**：串流呼叫 `/v1/chat/completions`，統一透過 `config.json`（`llm.baseUrl`、`llm.apiKey`、`llm.model`）設定。
+- **多廠商硬體選擇**：`all`（預設，同時使用全部可用裝置）、`auto`（智慧降級選擇最佳單裝置），或顯式/帶索引指定（如 `npu`、`gpu:1`、`npu:0,gpu:1`，不可用即報錯退出）。
 - **相容 Alpine Linux 與 musl libc**：純 Node.js ESM，保留 Go 風格目錄結構與 `pkg_Func` 命名規範。
 
 ## 快速開始
@@ -49,7 +49,8 @@ node cmd/server/main.js
 
 ```sh
 python -m pip install -r pkg/ai_worker/requirements.txt
-python pkg/ai_worker/worker.py
+sh pkg/ai_worker/scripts/test.sh
+python pkg/ai_worker/internal/worker.py
 ```
 
 ## 使用 Xiaozhi-ai.exe 測試

@@ -13,8 +13,11 @@
 - **本机语音（中文 / 英语 / 日语）**：
   - 语音识别（ASR）：**FunASR**（本机 Python Worker）
   - 语音合成（TTS）：**Piper TTS**（默认语音：**Xiao Ya**，支持用户自定义选择）
-- **OpenAI 兼容大模型接口**：流式调用 `/v1/chat/completions`，通过 `LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL` 配置。
-- **硬件智能降级**：按 `NPU (OpenVINO) -> GPU -> CPU` 顺序自动选择，也支持用户指定（`HARDWARE_MODE=auto|npu|gpu|cpu`）。
+- **OpenAI 兼容大模型接口**：流式调用 `/v1/chat/completions`，统一通过 `config.json`（`llm.baseUrl`、`llm.apiKey`、`llm.model`）配置。
+- **多厂商硬件选择（Intel NPU + NVIDIA / AMD / Intel GPU）**：
+  - `all`（默认）：同时启用本机**全部可用设备**（`NPU -> GPU -> CPU`）。
+  - `auto`：智能降级，自动选择优先级最高的单个可用设备。
+  - 显式/带索引指定（如 `npu`、`gpu:1`、`npu:0,gpu:1`）：任意指定设备不可用时直接报错退出。
 - **兼容 Alpine Linux 与 musl libc**：纯 Node.js ESM，保留 Go 风格目录结构与 `pkg_Func` 命名规范。
 
 ## 快速开始
@@ -38,8 +41,8 @@ cp config.example.json config.json
 - `llm.baseUrl`：大模型接口地址（如 `https://api.openai.com/v1` 或本地 Ollama/vLLM）
 - `llm.apiKey`：大模型 API Key
 - `llm.model`：模型名称
-- `hardwareMode`：`auto`（默认）、`npu`、`gpu`、`cpu`
-- `aiWorkerUrl`：本机 AI Worker 地址（默认 `http://127.0.0.1:8001`）
+- `hardwareMode`：`all`（默认）、`auto`，或显式/带索引多设备列表（如 `npu`、`gpu:1`、`npu:0,gpu:1`）
+- `aiWorkerUrl`：可选覆盖；留空时自动由 `aiWorkerHost` + `aiWorkerPort` 生成（默认 `http://127.0.0.1:8001`）
 - `asr.language`：`auto`、`zh`、`en`、`ja`
 - `tts.voice`：默认 `xiao_ya`
 - `tts.language`：`zh`、`en`、`ja`
@@ -67,7 +70,8 @@ node cmd/server/main.js --host 127.0.0.1 --port 8000 --hardware auto --voice xia
 
 ```sh
 python -m pip install -r pkg/ai_worker/requirements.txt
-python pkg/ai_worker/worker.py
+sh pkg/ai_worker/scripts/test.sh
+python pkg/ai_worker/internal/worker.py
 ```
 
 ## 使用 Xiaozhi-ai.exe 测试

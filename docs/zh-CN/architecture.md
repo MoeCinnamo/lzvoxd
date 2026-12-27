@@ -61,9 +61,19 @@ xiaozhi-server-node/
 │   └── ja-JP/                    # architecture.md、protocol.md、audio-and-ai.md、configuration-and-operations.md
 ├── pkg/
 │   └── ai_worker/
-│       ├── hardware.py           # OpenVINO NPU -> GPU -> CPU 探测与降级
-│       ├── requirements.txt      # Python Worker 依赖清单
-│       └── worker.py             # 主程序托管的本机 HTTP Worker（/health、/asr、/tts）
+│       ├── __init__.py           # 从 include/ 再导出公共接口
+│       ├── include/
+│       │   └── __init__.py       # 对主项目导出的公共接口
+│       ├── internal/
+│       │   ├── __init__.py
+│       │   ├── hardware.py       # 多厂商 NPU/GPU/CPU 探测与索引选择
+│       │   ├── hardware_test.py  # 白盒单元测试
+│       │   └── worker.py         # 主程序托管的本机 HTTP Worker（/health、/asr、/tts）
+│       ├── tests/
+│       │   └── worker_test.py    # 通过 include/ 的黑盒测试
+│       ├── scripts/
+│       │   └── test.sh           # 独立测试与覆盖率脚本
+│       └── requirements.txt      # Python Worker 依赖清单
 ├── scripts/
 │   ├── build.sh                  # 统一编译检查与 SEA 配置脚本（Windows 使用 MSYS2）
 │   └── test.sh                   # 统一白盒/黑盒测试脚本（Windows 使用 MSYS2）
@@ -133,7 +143,7 @@ Piper TTS 模型路径解析顺序：优先使用 `tts.modelPath`，否则查找
   - 通过 `node` / `node.exe` 运行脚本：`process.cwd()`。
 - **配置校验（`config_Validate`）**：
   - `port`：整数 `1..65535`
-  - `hardwareMode`：`auto | npu | gpu | cpu`
+  - `hardwareMode`：`all`（默认）、`auto`，或逗号分隔的 `npu[:N]`、`gpu[:N]`、`cpu[:N]`
   - `asr.language`：`auto | zh | en | ja`
   - `tts.language`：`zh | en | ja`
   - `protocolVersion`：`1 | 2 | 3`
@@ -148,14 +158,15 @@ Piper TTS 模型路径解析顺序：优先使用 `tts.modelPath`，否则查找
   - `--help` / `-h` 列出的参数：`--config`、`--host`、`--port`、`--hardware`、`--voice`、`--lang`、`--worker-url`
   - 额外支持的参数：`--ws-path`、`--ws-url`、`--token`、`--tts-lang`、`--llm-base-url`、`--llm-api-key`、`--llm-model`
 
-## 6. 硬件降级链
+## 6. 硬件选择模式
 
-当 `hardwareMode` 为 `"auto"`（在 `config.json` 中或通过 `--hardware` 指定）时，选择顺序为：
-`NPU (OpenVINO)` → `GPU` → `CPU`
+优先级：`NPU (OpenVINO)` → `GPU (NVIDIA CUDA / AMD ROCm / Intel XPU / OpenVINO / DirectML)` → `CPU`。
 
-若显式指定的 `npu` 或 `gpu` 不可用，`internal/hardware/hardware.js` 与 `pkg/ai_worker/hardware.py` 均会输出 `[WARN] ` 日志并按优先级自动降级，确保服务可用。
+- **`all`（默认）**：同时启用本机**全部可用设备**（包含带索引设备如 `npu:0`、`gpu:0`、`gpu:1`）。
+- **`auto`**：智能降级，选择优先级最高的单个可用设备。
+- **显式 / 带索引指定**（如 `npu`、`gpu:1`、`npu:0,gpu:1`）：任意指定设备不可用时输出 `[ERROR] ` 并立即退出。
 
-说明：在 `pkg/ai_worker/worker.py` 的 `get_asr_model` 中，FunASR `AutoModel` 的运行设备当前映射为：`npu -> cpu`、`gpu -> cuda:0`、`cpu -> cpu`。
+在 `pkg/ai_worker/internal/worker.py` 中，`worker_getAsrModel` 通过 `hardware_ResolveFunAsrDevice` 安全映射设备（CUDA/ROCm → `cuda:N`，Intel XPU → `xpu:N`，其余回退 `cpu`）。
 
 ## 7. 构建、测试、SEA 打包与 CI/CD
 
