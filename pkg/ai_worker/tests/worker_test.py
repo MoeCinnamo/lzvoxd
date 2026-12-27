@@ -77,7 +77,7 @@ class TestAiWorkerBlackBox(unittest.TestCase):
 
     def test_ensure_asr_model_uses_existing_local_dir(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
-            local_dir = os.path.join(tmpdir, "asr", "iic__SenseVoiceSmall")
+            local_dir = os.path.join(tmpdir, "iic__SenseVoiceSmall")
             os.makedirs(local_dir, exist_ok=True)
             with open(os.path.join(local_dir, "model.pt"), "wb") as fh:
                 fh.write(b"stub")
@@ -85,6 +85,19 @@ class TestAiWorkerBlackBox(unittest.TestCase):
                 resolved = worker_EnsureAsrModel("iic/SenseVoiceSmall", "modelscope", tmpdir)
                 self.assertEqual(os.path.realpath(resolved), os.path.realpath(local_dir))
                 mock_dl.assert_not_called()
+
+    def test_apply_config_separate_asr_and_tts_models_dirs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            applied = worker_ApplyConfig(
+                {
+                    "hardwareMode": "cpu",
+                    "asr": {"modelsDir": "custom_asr"},
+                    "tts": {"modelsDir": "custom_tts"},
+                },
+                config_dir=tmpdir,
+            )
+            self.assertEqual(applied["asr_models_dir"], os.path.realpath(os.path.join(tmpdir, "custom_asr")))
+            self.assertEqual(applied["tts_models_dir"], os.path.realpath(os.path.join(tmpdir, "custom_tts")))
 
     def test_ensure_tts_model_uses_existing_file_and_rejects_traversal(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:

@@ -15,6 +15,8 @@ test("config_Load loads config.example.json and applies CLI overrides", () => {
   assert.equal(fromFile.ttsVoice, "xiao_ya");
   assert.equal(fromFile.hardwareMode, "all");
   assert.equal(fromFile.modelSource, "modelscope");
+  assert.equal(fromFile.asrModelsDir, "");
+  assert.equal(fromFile.ttsModelsDir, "");
 
   const overridden = config_Load([
     "--config", "config.example.json",

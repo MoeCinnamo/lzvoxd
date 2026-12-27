@@ -15,7 +15,8 @@
   "aiWorkerUrl": "",
   "asr": {
     "language": "auto",
-    "model": "iic/SenseVoiceSmall"
+    "model": "iic/SenseVoiceSmall",
+    "modelsDir": ""
   },
   "tts": {
     "voice": "xiao_ya",
@@ -23,6 +24,7 @@
     "sampleRate": 24000,
     "modelPath": "",
     "modelRepo": "",
+    "modelsDir": "",
     "piperBin": "piper"
   },
   "llm": {

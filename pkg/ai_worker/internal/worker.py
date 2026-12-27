@@ -53,6 +53,8 @@ _DEFAULT_CONFIG_PATH = os.path.abspath(
     os.path.join(os.path.dirname(__file__), "..", "..", "..", "config.json")
 )
 DEFAULT_MODELS_DIR = os.path.realpath(os.path.join(os.path.dirname(__file__), "..", "models"))
+DEFAULT_ASR_MODELS_DIR = os.path.realpath(os.path.join(DEFAULT_MODELS_DIR, "asr"))
+DEFAULT_TTS_MODELS_DIR = DEFAULT_MODELS_DIR
 DEFAULT_MODEL_SOURCE = "modelscope"
 _SUPPORTED_MODEL_SOURCES = {
     "modelscope": "modelscope",
@@ -73,6 +75,8 @@ DEFAULT_VOICE = "xiao_ya"
 DEFAULT_TTS_MODEL_PATH = ""
 DEFAULT_TTS_MODEL_REPO = ""
 PIPER_BIN = "piper"
+ASR_MODELS_DIR = DEFAULT_ASR_MODELS_DIR
+TTS_MODELS_DIR = DEFAULT_TTS_MODELS_DIR
 DEFAULT_ASR_MODEL = "iic/SenseVoiceSmall"
 
 _HW_DETAILS = hardware_DetectDetails()
@@ -95,10 +99,21 @@ def worker_NormalizeModelSource(source: str | None) -> str:
     return normalized
 
 
-def worker_ApplyConfig(cfg: dict) -> dict:
+def _worker_resolveModelsDir(raw_dir: str, default_dir: str, config_dir: str | None = None) -> str:
+    cleaned = str(raw_dir or "").strip()
+    if not cleaned:
+        return os.path.realpath(default_dir)
+    if os.path.isabs(cleaned):
+        return os.path.realpath(cleaned)
+    base = config_dir or os.path.dirname(_DEFAULT_CONFIG_PATH)
+    return os.path.realpath(os.path.join(base, cleaned))
+
+
+def worker_ApplyConfig(cfg: dict, config_dir: str | None = None) -> dict:
     """Apply loaded config.json fields to worker globals and return normalized settings."""
     global WORKER_HOST, WORKER_PORT, HARDWARE_MODE, MODEL_SOURCE
     global DEFAULT_VOICE, DEFAULT_TTS_MODEL_PATH, DEFAULT_TTS_MODEL_REPO, PIPER_BIN, DEFAULT_ASR_MODEL
+    global ASR_MODELS_DIR, TTS_MODELS_DIR
     global _ACTIVE_DEVICE, _ACTIVE_DEVICES
 
     asr_cfg = cfg.get("asr") if isinstance(cfg.get("asr"), dict) else {}
@@ -113,6 +128,8 @@ def worker_ApplyConfig(cfg: dict) -> dict:
     DEFAULT_TTS_MODEL_REPO = str(tts_cfg.get("modelRepo", "")).strip()
     PIPER_BIN = str(tts_cfg.get("piperBin", "piper"))
     DEFAULT_ASR_MODEL = str(asr_cfg.get("model", "iic/SenseVoiceSmall"))
+    ASR_MODELS_DIR = _worker_resolveModelsDir(asr_cfg.get("modelsDir", ""), DEFAULT_ASR_MODELS_DIR, config_dir)
+    TTS_MODELS_DIR = _worker_resolveModelsDir(tts_cfg.get("modelsDir", ""), DEFAULT_TTS_MODELS_DIR, config_dir)
     _ACTIVE_DEVICES = hardware_SelectDevices(HARDWARE_MODE, _AVAILABLE_DEVICES)
     _ACTIVE_DEVICE = _ACTIVE_DEVICES[0]
 
@@ -123,7 +140,9 @@ def worker_ApplyConfig(cfg: dict) -> dict:
         "model_source": MODEL_SOURCE,
         "voice": DEFAULT_VOICE,
         "asr_model": DEFAULT_ASR_MODEL,
+        "asr_models_dir": ASR_MODELS_DIR,
         "tts_model_repo": DEFAULT_TTS_MODEL_REPO,
+        "tts_models_dir": TTS_MODELS_DIR,
         "selected_device": _ACTIVE_DEVICE,
         "selected_devices": _ACTIVE_DEVICES,
     }
@@ -163,8 +182,7 @@ def worker_EnsureAsrModel(
     if os.path.isdir(name):
         return os.path.realpath(name)
 
-    base_dir = os.path.realpath(models_dir or DEFAULT_MODELS_DIR)
-    asr_root = os.path.realpath(os.path.join(base_dir, "asr"))
+    asr_root = os.path.realpath(models_dir or ASR_MODELS_DIR)
     local_dir = os.path.realpath(os.path.join(asr_root, _worker_safeModelSubdir(name)))
     if os.path.commonpath([asr_root, local_dir]) != asr_root:
         raise ValueError(f"Invalid ASR model path for '{name}'")
@@ -191,7 +209,7 @@ def worker_EnsureTtsModel(
     if explicit_path and os.path.exists(explicit_path):
         return explicit_path
 
-    base_dir = os.path.realpath(models_dir or DEFAULT_MODELS_DIR)
+    base_dir = os.path.realpath(models_dir or TTS_MODELS_DIR)
     os.makedirs(base_dir, exist_ok=True)
     model_file = _VOICE_MODEL_FILES.get(safe_voice, f"{safe_voice}.onnx")
     candidate = os.path.realpath(os.path.join(base_dir, model_file))
@@ -229,7 +247,7 @@ def worker_getAsrModel(model_name: str, device: str):
     if cache_key in _ASR_CACHE:
         return _ASR_CACHE[cache_key]
 
-    local_model_dir = worker_EnsureAsrModel(model_name, MODEL_SOURCE, DEFAULT_MODELS_DIR)
+    local_model_dir = worker_EnsureAsrModel(model_name, MODEL_SOURCE, ASR_MODELS_DIR)
     from funasr import AutoModel  # type: ignore
 
     worker_log(
@@ -262,7 +280,7 @@ def worker_PreloadModels(device: str | None = None) -> dict[str, str]:
             voice=DEFAULT_VOICE,
             model_path=DEFAULT_TTS_MODEL_PATH,
             model_source=MODEL_SOURCE,
-            models_dir=DEFAULT_MODELS_DIR,
+            models_dir=TTS_MODELS_DIR,
             model_repo=DEFAULT_TTS_MODEL_REPO,
         )
         status["tts"] = "ready"
@@ -316,7 +334,7 @@ def worker_SynthesizePiper(text: str, voice: str, language: str, sample_rate: in
         voice=safe_voice,
         model_path=DEFAULT_TTS_MODEL_PATH,
         model_source=MODEL_SOURCE,
-        models_dir=DEFAULT_MODELS_DIR,
+        models_dir=TTS_MODELS_DIR,
         model_repo=DEFAULT_TTS_MODEL_REPO,
     )
 
@@ -458,7 +476,7 @@ def worker_Main() -> None:
     if args.port is not None:
         cfg["aiWorkerPort"] = args.port
     try:
-        worker_ApplyConfig(cfg)
+        worker_ApplyConfig(cfg, os.path.dirname(os.path.abspath(args.config)))
     except (RuntimeError, ValueError) as exc:
         worker_log("ERROR", str(exc))
         sys.exit(1)
@@ -467,7 +485,7 @@ def worker_Main() -> None:
         "INFO",
         f"Starting lzvoxd AI worker on http://{WORKER_HOST}:{WORKER_PORT} "
         f"(devices={_ACTIVE_DEVICES}, available={_AVAILABLE_DEVICES}, voice={DEFAULT_VOICE}, "
-        f"model_source={MODEL_SOURCE}, models_dir={DEFAULT_MODELS_DIR})",
+        f"model_source={MODEL_SOURCE}, asr_models_dir={ASR_MODELS_DIR}, tts_models_dir={TTS_MODELS_DIR})",
     )
     server = ThreadingHTTPServer((WORKER_HOST, WORKER_PORT), WorkerHandler)
     preload_thread = threading.Thread(target=worker_PreloadModels, name="lzvoxd-model-preload", daemon=True)
