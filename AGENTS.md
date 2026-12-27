@@ -16,7 +16,8 @@ Before writing or modifying any code, read `.skills/karpathy-guidelines/SKILL.md
 Before modifying or creating code files, present a concise text summary covering affected files, modules/functions, and intent, and wait for explicit user confirmation.
 
 ### 1.3 Version Control & Isolation
-- Work on a dedicated feature or fix branch (`feature/<name>` or `fix/<name>`); never commit directly to `main`/`master`.
+- Work on a dedicated branch using standard intent prefixes: `feat/<name>` for new features, `fix/<name>` for bug fixes (and `docs/`, `refactor/`, `test/`, `chore/` as appropriate); never commit directly to `main`/`master`.
+- Never use tool or agent prefixes such as `codex/`, `claude/`, or similar in branch names.
 - Commit in small, logical steps with messages stating **what changed + verification evidence**.
 
 ### 1.4 Minimal Change & Self-Investigation
