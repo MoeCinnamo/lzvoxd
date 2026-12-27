@@ -164,6 +164,15 @@ def worker_log(level: str, message: str) -> None:
     print(f"{ts} [{level}] {message}", flush=True)
 
 
+def _worker_ensureWithinDir(base_dir: str, target_path: str, label: str = "path") -> str:
+    """Resolve target_path and verify it resides strictly inside base_dir."""
+    base_real = os.path.realpath(base_dir)
+    target_real = os.path.realpath(target_path)
+    if not target_real.startswith(base_real + os.sep):
+        raise ValueError(f"Invalid {label}: path escapes base directory")
+    return target_real
+
+
 def _worker_safeModelSubdir(model_name: str) -> str:
     cleaned = re.sub(r"[^A-Za-z0-9_.-]+", "__", str(model_name or "").strip()).strip("._")
     if not cleaned:
@@ -171,27 +180,30 @@ def _worker_safeModelSubdir(model_name: str) -> str:
     return cleaned
 
 
-def _worker_downloadRepo(repo_id: str, local_dir: str, model_source: str) -> str:
+def _worker_downloadRepo(repo_id: str, local_dir: str, model_source: str, base_dir: str) -> str:
     source = worker_NormalizeModelSource(model_source)
-    os.makedirs(local_dir, exist_ok=True)
-    worker_log("INFO", f"Downloading model '{repo_id}' from {source} -> {local_dir}")
+    safe_dir = _worker_ensureWithinDir(base_dir, local_dir, "model download directory")
+    os.makedirs(safe_dir, exist_ok=True)
+    worker_log("INFO", f"Downloading model '{repo_id}' from {source} -> {safe_dir}")
     if source == "modelscope":
         from modelscope import snapshot_download  # type: ignore
 
-        return str(snapshot_download(repo_id, local_dir=local_dir))
+        return str(snapshot_download(repo_id, local_dir=safe_dir))
     from huggingface_hub import snapshot_download  # type: ignore
 
-    return str(snapshot_download(repo_id=repo_id, local_dir=local_dir))
+    return str(snapshot_download(repo_id=repo_id, local_dir=safe_dir))
 
 
-def _worker_isValidAsrDir(local_dir: str) -> bool:
-    """Return True when local_dir contains FunASR config.yaml and at least one weight file."""
-    if not os.path.isdir(local_dir):
+def _worker_isValidAsrDir(local_dir: str, asr_root: str) -> bool:
+    """Return True when local_dir resides inside asr_root and has config.yaml plus a weight file."""
+    safe_dir = _worker_ensureWithinDir(asr_root, local_dir, "ASR model directory")
+    if not os.path.isdir(safe_dir):
         return False
-    if not os.path.isfile(os.path.join(local_dir, "config.yaml")):
+    config_path = _worker_ensureWithinDir(safe_dir, os.path.join(safe_dir, "config.yaml"), "ASR config")
+    if not os.path.isfile(config_path):
         return False
     weight_exts = (".pt", ".pth", ".onnx", ".bin", ".safetensors")
-    with os.scandir(local_dir) as entries:
+    with os.scandir(safe_dir) as entries:
         return any(e.is_file() and e.name.lower().endswith(weight_exts) for e in entries)
 
 
@@ -202,19 +214,18 @@ def worker_EnsureAsrModel(
 ) -> str:
     """Return local FunASR model directory, downloading from configured source when missing or incomplete."""
     name = str(model_name or DEFAULT_ASR_MODEL).strip()
-    if os.path.isdir(name):
-        return os.path.realpath(name)
-
     asr_root = os.path.realpath(models_dir or ASR_MODELS_DIR)
-    local_dir = os.path.realpath(os.path.join(asr_root, _worker_safeModelSubdir(name)))
-    if os.path.commonpath([asr_root, local_dir]) != asr_root:
-        raise ValueError(f"Invalid ASR model path for '{name}'")
+    local_dir = _worker_ensureWithinDir(
+        asr_root,
+        os.path.join(asr_root, _worker_safeModelSubdir(name)),
+        "ASR model path",
+    )
 
-    if _worker_isValidAsrDir(local_dir):
+    if _worker_isValidAsrDir(local_dir, asr_root):
         return local_dir
 
     source = worker_NormalizeModelSource(model_source if model_source is not None else MODEL_SOURCE)
-    return _worker_downloadRepo(name, local_dir, source)
+    return _worker_downloadRepo(name, local_dir, source, asr_root)
 
 
 def worker_EnsureTtsModel(
@@ -233,32 +244,33 @@ def worker_EnsureTtsModel(
     base_dir = os.path.realpath(models_dir or TTS_MODELS_DIR)
     os.makedirs(base_dir, exist_ok=True)
     model_file = f"{safe_voice}.onnx"
-    candidate = os.path.realpath(os.path.join(base_dir, model_file))
-    if os.path.commonpath([base_dir, candidate]) != base_dir:
-        raise ValueError(f"Invalid voice model path for voice '{safe_voice}'")
+    candidate = _worker_ensureWithinDir(base_dir, os.path.join(base_dir, model_file), "voice model path")
     if os.path.exists(candidate):
         return candidate
 
     repo = str(model_repo or DEFAULT_TTS_MODEL_REPO).strip()
     if repo:
         source = worker_NormalizeModelSource(model_source if model_source is not None else MODEL_SOURCE)
-        target_dir = os.path.realpath(os.path.join(base_dir, "tts", _worker_safeModelSubdir(safe_voice)))
-        if os.path.commonpath([base_dir, target_dir]) != base_dir:
-            raise ValueError(f"Invalid TTS model download directory for voice '{safe_voice}'")
+        target_dir = _worker_ensureWithinDir(
+            base_dir,
+            os.path.join(base_dir, "tts", _worker_safeModelSubdir(safe_voice)),
+            "TTS model download directory",
+        )
         if os.path.isdir(target_dir):
             for root, _dirs, files in os.walk(target_dir):
                 if model_file in files:
-                    return os.path.join(root, model_file)
+                    return _worker_ensureWithinDir(target_dir, os.path.join(root, model_file), "TTS model file")
                 for fname in files:
                     if fname.endswith(".onnx"):
-                        return os.path.join(root, fname)
-        _worker_downloadRepo(repo, target_dir, source)
-        for root, _dirs, files in os.walk(target_dir):
+                        return _worker_ensureWithinDir(target_dir, os.path.join(root, fname), "TTS model file")
+        _worker_downloadRepo(repo, target_dir, source, base_dir)
+        safe_target = _worker_ensureWithinDir(base_dir, target_dir, "TTS model download directory")
+        for root, _dirs, files in os.walk(safe_target):
             if model_file in files:
-                return os.path.join(root, model_file)
+                return _worker_ensureWithinDir(safe_target, os.path.join(root, model_file), "TTS model file")
             for fname in files:
                 if fname.endswith(".onnx"):
-                    return os.path.join(root, fname)
+                    return _worker_ensureWithinDir(safe_target, os.path.join(root, fname), "TTS model file")
 
     raise FileNotFoundError(
         f"Piper voice model not found for voice '{safe_voice}'. "

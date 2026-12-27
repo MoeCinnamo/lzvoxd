@@ -147,9 +147,10 @@ class TestAiWorkerBlackBox(unittest.TestCase):
 
     def test_ensure_tts_model_downloads_from_configured_repo(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
-            def _fake_download(repo_id: str, local_dir: str, model_source: str) -> str:
+            def _fake_download(repo_id: str, local_dir: str, model_source: str, base_dir: str) -> str:
                 self.assertEqual(repo_id, "Trelis/piper-zh-cn-huayan-medium")
                 self.assertEqual(model_source, "modelscope")
+                self.assertEqual(os.path.realpath(base_dir), os.path.realpath(tmpdir))
                 os.makedirs(local_dir, exist_ok=True)
                 with open(os.path.join(local_dir, "model.onnx"), "wb") as fh:
                     fh.write(b"onnx")
