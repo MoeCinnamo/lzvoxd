@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+from datetime import datetime
 import json
 import os
 import re
@@ -159,7 +160,8 @@ def worker_ApplyConfig(
 
 
 def worker_log(level: str, message: str) -> None:
-    print(f"[{level}] {message}", flush=True)
+    ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    print(f"{ts} [{level}] {message}", flush=True)
 
 
 def _worker_safeModelSubdir(model_name: str) -> str:
