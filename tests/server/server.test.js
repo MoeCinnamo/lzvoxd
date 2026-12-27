@@ -1,4 +1,8 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
 
 import WebSocket from "ws";
@@ -14,6 +18,7 @@ test("black-box: app_Run serves OTA, health, activate, and negotiates WS audio f
     "--port", String(port),
     "--worker-url", `http://127.0.0.1:${workerPort}`,
   ]);
+  config.aiWorkerAutoStart = false;
   const app = await app_Run(config);
 
   try {
@@ -116,5 +121,81 @@ test("black-box: app_Run serves OTA, health, activate, and negotiates WS audio f
     ws.close();
   } finally {
     await app.close();
+  }
+});
+
+test("black-box: app_Run exits when a wildcard port is routed to another local listener", async () => {
+  const occupied = http.createServer((_req, res) => {
+    res.writeHead(200, { "Content-Type": "text/plain" });
+    res.end("occupied");
+  });
+  await new Promise((resolve, reject) => {
+    occupied.once("error", reject);
+    occupied.listen(0, "127.0.0.1", resolve);
+  });
+
+  const workerProbe = http.createServer();
+  await new Promise((resolve, reject) => {
+    workerProbe.once("error", reject);
+    workerProbe.listen(0, "127.0.0.1", resolve);
+  });
+  const workerPort = workerProbe.address().port;
+  await new Promise((resolve) => workerProbe.close(resolve));
+
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "lzvoxd-bind-test-"));
+  const configPath = path.join(tempDir, "config.json");
+  const workerDir = path.join(tempDir, "pkg", "ai_worker", "internal");
+  const workerPath = path.join(workerDir, "worker.py");
+  const workerUrl = `http://127.0.0.1:${workerPort}`;
+  const pythonBin = process.platform === "win32" ? "python" : "python3";
+  fs.mkdirSync(workerDir, { recursive: true });
+  fs.writeFileSync(
+    configPath,
+    JSON.stringify({
+      host: "0.0.0.0",
+      port: occupied.address().port,
+      aiWorkerAutoStart: true,
+      aiWorkerHost: "127.0.0.1",
+      aiWorkerPort: workerPort,
+      pythonBin,
+      hardwareMode: "cpu",
+    })
+  );
+  fs.writeFileSync(
+    workerPath,
+    [
+      "import argparse",
+      "import json",
+      "from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer",
+      "class Handler(BaseHTTPRequestHandler):",
+      "    def do_GET(self):",
+      "        body = json.dumps({'available_devices': ['cpu']}).encode()",
+      "        self.send_response(200)",
+      "        self.send_header('Content-Type', 'application/json')",
+      "        self.send_header('Content-Length', str(len(body)))",
+      "        self.end_headers()",
+      "        self.wfile.write(body)",
+      "    def log_message(self, fmt, *args):",
+      "        pass",
+      "parser = argparse.ArgumentParser()",
+      "parser.add_argument('--config')",
+      "parser.add_argument('--host')",
+      "parser.add_argument('--port', type=int)",
+      "args = parser.parse_args()",
+      "ThreadingHTTPServer((args.host, args.port), Handler).serve_forever()",
+      "",
+    ].join("\n")
+  );
+
+  try {
+    const config = config_Load(["--config", configPath], tempDir);
+    await assert.rejects(
+      app_Run(config),
+      /EADDRINUSE|not serving this lzvoxd instance/
+    );
+    await assert.rejects(fetch(`${workerUrl}/health`));
+  } finally {
+    await new Promise((resolve) => occupied.close(resolve));
+    fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });

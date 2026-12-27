@@ -24,7 +24,7 @@
 | JSON 键 | 默认值 | CLI 参数 | 校验 / 说明 |
 | --- | --- | --- | --- |
 | `host` | `"0.0.0.0"` | `--host` | 监听地址 |
-| `port` | `8000` | `--port` | 整数 `1..65535` |
+| `port` | `27321` | `--port` | 整数 `1..65535` |
 | `wsPath` | `"/xiaozhi/v1/"` | `--ws-path` | 自动去除末尾多余 `/` |
 | `wsPublicUrl` | `""` | `--ws-url` | 覆盖 OTA 返回的 WebSocket URL |
 | `authToken` | `""` | `--token` | 可选 WS Bearer 鉴权 Token |
@@ -34,7 +34,7 @@
 | `aiWorkerAutoStart` | `true` | — | 仅在显式设为 `false` 时关闭 |
 | `pythonBin` | `""` | — | 指定 Python 可执行文件；为空时依次尝试 `python3`、`python` |
 | `aiWorkerHost` | `"127.0.0.1"` | — | `aiWorkerUrl` 为空时使用 |
-| `aiWorkerPort` | `8001` | — | `aiWorkerUrl` 为空时使用 |
+| `aiWorkerPort` | `27322` | — | `aiWorkerUrl` 为空时使用 |
 | `aiWorkerUrl` | `""` | `--worker-url` | 默认 `http://<aiWorkerHost>:<aiWorkerPort>` |
 | `asr.language` | `"auto"` | `--lang` | `auto`、`zh`、`en`、`ja` |
 | `asr.model` | `"iic/SenseVoiceSmall"` | — | FunASR 模型标识 |
@@ -56,10 +56,10 @@
 
 ## 3. 日志（`internal/logger/logger.js`）
 
-导出：`logger_Info`、`logger_Warn`、`logger_Error`。
+导出：`logger_Debug`、`logger_Info`、`logger_Warn`、`logger_Error`。
 
-格式：`<前缀><ISO-8601 时间戳> <消息>[ | <详情>]`
-- `[INFO] ` 与 `[WARN] ` 输出到 `stdout`。
+格式：`<yyyy-MM-dd HH:mm:ss> <前缀><消息>[ | <详情>]`
+- `[DEBUG] `、`[INFO] ` 与 `[WARN] ` 输出到 `stdout`。
 - `[ERROR] ` 输出到 `stderr`。
 - 运维日志统一使用英文；`Error` 对象输出 `detail.message`。
 

@@ -36,13 +36,13 @@ cp config.example.json config.json
 ```
 
 常用配置项（`config.json`）：
-- `host` / `port`：HTTP OTA 与 WebSocket 监听地址（默认 `0.0.0.0:8000`）
+- `host` / `port`：HTTP OTA 与 WebSocket 监听地址（默认 `0.0.0.0:27321`）
 - `authToken`：WebSocket 鉴权 Bearer Token（可选）
 - `llm.baseUrl`：大模型接口地址（如 `https://api.openai.com/v1` 或本地 Ollama/vLLM）
 - `llm.apiKey`：大模型 API Key
 - `llm.model`：模型名称
 - `hardwareMode`：`all`（默认）、`auto`，或显式/带索引多设备列表（如 `npu`、`gpu:1`、`npu:0,gpu:1`）
-- `aiWorkerUrl`：可选覆盖；留空时自动由 `aiWorkerHost` + `aiWorkerPort` 生成（默认 `http://127.0.0.1:8001`）
+- `aiWorkerUrl`：可选覆盖；留空时自动由 `aiWorkerHost` + `aiWorkerPort` 生成（默认 `http://127.0.0.1:27322`）
 - `asr.language`：`auto`、`zh`、`en`、`ja`
 - `tts.voice`：默认 `xiao_ya`
 - `tts.language`：`zh`、`en`、`ja`
@@ -63,7 +63,7 @@ node cmd/server/main.js
 也支持命令行参数覆盖 `config.json`：
 
 ```sh
-node cmd/server/main.js --host 127.0.0.1 --port 8000 --hardware auto --voice xiao_ya --lang zh
+node cmd/server/main.js --host 127.0.0.1 --port 27321 --hardware auto --voice xiao_ya --lang zh
 ```
 
 ### 4. 启动本机 AI Worker（FunASR + Piper TTS + OpenVINO）
@@ -76,4 +76,4 @@ python pkg/ai_worker/internal/worker.py
 
 ## 使用 Xiaozhi-ai.exe 测试
 
-将客户端的 OTA 地址指向 `http://127.0.0.1:8000/xiaozhi/ota/`（或直接将 WebSocket 地址指向 `ws://127.0.0.1:8000/xiaozhi/v1/`）。
+将客户端的 OTA 地址指向 `http://127.0.0.1:27321/xiaozhi/ota/`（或直接将 WebSocket 地址指向 `ws://127.0.0.1:27321/xiaozhi/v1/`）。

@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
@@ -38,6 +39,55 @@ async function app_isWorkerReady(workerUrl) {
     return res.ok;
   } catch {
     return false;
+  }
+}
+
+/**
+ * Stops a managed worker and waits for its process to exit.
+ * @param {import("node:child_process").ChildProcess | null} workerProc - Managed worker process.
+ * @returns {Promise<void>} Resolves after the process exits.
+ */
+async function app_stopWorker(workerProc) {
+  if (!workerProc || workerProc.exitCode !== null || workerProc.signalCode !== null) return;
+
+  await new Promise((resolve) => {
+    let timer;
+    const onExit = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    workerProc.once("exit", onExit);
+    timer = setTimeout(() => {
+      if (!workerProc.kill("SIGKILL")) onExit();
+    }, 1000);
+    if (!workerProc.kill("SIGTERM")) onExit();
+  });
+}
+
+/**
+ * Verifies local traffic reaches this server after listen succeeds.
+ * @param {string} host - Configured bind host.
+ * @param {number} port - Configured bind port.
+ * @param {string} token - Per-startup probe token.
+ * @returns {Promise<void>} Resolves when the probe response comes from this process.
+ */
+async function app_verifyBinding(host, port, token) {
+  const probeHost = host === "0.0.0.0" ? "127.0.0.1" : host === "::" ? "::1" : host;
+  const urlHost = probeHost.includes(":") && !probeHost.startsWith("[") ? `[${probeHost}]` : probeHost;
+  let response;
+  try {
+    response = await fetch(`http://${urlHost}:${port}/_internal/startup-check`, {
+      headers: {
+        Connection: "close",
+        "X-Lzvoxd-Startup-Token": token,
+      },
+      signal: AbortSignal.timeout(1000),
+    });
+  } catch (err) {
+    throw new Error(`Port ${port} is not serving this lzvoxd instance`, { cause: err });
+  }
+  if (response.status !== 204 || response.headers.get("x-lzvoxd-startup-token") !== token) {
+    throw new Error(`Port ${port} is not serving this lzvoxd instance`);
   }
 }
 
@@ -110,11 +160,16 @@ async function app_startWorker(config) {
 
   const deadline = Date.now() + 5000;
   while (Date.now() < deadline) {
-    if (proc.exitCode !== null) break;
+    if (proc.exitCode !== null || proc.signalCode !== null) break;
     if (await app_isWorkerReady(config.aiWorkerUrl)) return proc;
     await new Promise((r) => setTimeout(r, 150));
   }
 
+  if (proc.exitCode !== null || proc.signalCode !== null) {
+    throw new Error(
+      `Managed AI worker exited during startup (code=${proc.exitCode}, signal=${proc.signalCode})`
+    );
+  }
   logger_Warn(`Managed AI worker did not report healthy within 5s at ${config.aiWorkerUrl}`);
   return proc;
 }
@@ -139,6 +194,7 @@ function app_isAuthorized(req, expectedToken) {
 export async function app_Run(config) {
   const workerProc = await app_startWorker(config);
   const hw = await hardware_ProbeWorker(config.aiWorkerUrl, config.hardwareMode);
+  const startupProbeToken = randomUUID();
   logger_Info(
     `Starting lzvoxd on http://${config.host}:${config.port} (hardware=${hw.selected}, workerOnline=${hw.workerOnline}, workerUrl=${config.aiWorkerUrl}, voice=${config.ttsVoice})`
   );
@@ -147,6 +203,16 @@ export async function app_Run(config) {
 
   const server = http.createServer(async (req, res) => {
     const pathname = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`).pathname;
+
+    if (
+      pathname === "/_internal/startup-check" &&
+      req.method === "GET" &&
+      req.headers["x-lzvoxd-startup-token"] === startupProbeToken
+    ) {
+      res.writeHead(204, { "X-Lzvoxd-Startup-Token": startupProbeToken });
+      res.end();
+      return;
+    }
 
     if (pathname === "/health" && req.method === "GET") {
       const body = JSON.stringify({
@@ -223,10 +289,22 @@ export async function app_Run(config) {
     });
   });
 
-  await new Promise((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(config.port, config.host, resolve);
-  });
+  try {
+    await new Promise((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(config.port, config.host, resolve);
+    });
+    await app_verifyBinding(config.host, config.port, startupProbeToken);
+  } catch (err) {
+    if (server.listening) {
+      await new Promise((resolve) => server.close(() => resolve()));
+    }
+    if (workerProc && workerProc.exitCode === null && workerProc.signalCode === null) {
+      logger_Info(`Stopping managed AI worker after startup failure (pid=${workerProc.pid})`);
+      await app_stopWorker(workerProc);
+    }
+    throw err;
+  }
 
   logger_Info(`HTTP OTA endpoint ready at http://${config.host}:${config.port}/xiaozhi/ota/`);
   logger_Info(`WebSocket endpoint ready at ws://${config.host}:${config.port}${wsPathNormalized}/`);
@@ -238,9 +316,9 @@ export async function app_Run(config) {
     }
     await new Promise((resolve) => wss.close(() => resolve()));
     await new Promise((resolve) => server.close(() => resolve()));
-    if (workerProc && workerProc.exitCode === null) {
+    if (workerProc && workerProc.exitCode === null && workerProc.signalCode === null) {
       logger_Info(`Stopping managed AI worker (pid=${workerProc.pid})`);
-      workerProc.kill("SIGTERM");
+      await app_stopWorker(workerProc);
     }
   }
 

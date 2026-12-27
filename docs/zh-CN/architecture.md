@@ -43,7 +43,7 @@ xiaozhi-server-node/
 │   │   ├── llm.js                # OpenAI 兼容 SSE 流式客户端与按句切分
 │   │   └── llm.test.js           # 白盒单元测试
 │   ├── logger/
-│   │   └── logger.js             # 标准 [INFO] / [WARN] / [ERROR] 英文日志
+│   │   └── logger.js             # 标准 [DEBUG] / [INFO] / [WARN] / [ERROR] 英文日志
 │   ├── protocol/
 │   │   ├── mcp.js                # 双版本 MCP 客户端（2026-07-28 / 2024-11-05）
 │   │   ├── mcp.test.js           # 白盒单元测试
@@ -90,7 +90,7 @@ xiaozhi-server-node/
 
 ## 2. 接口清单
 
-### 主服务端（`internal/app/app.js`，默认 `0.0.0.0:8000`）
+### 主服务端（`internal/app/app.js`，默认 `0.0.0.0:27321`）
 
 | 路径 | 方法 / 协议 | 说明 |
 | --- | --- | --- |
@@ -99,7 +99,7 @@ xiaozhi-server-node/
 | `/xiaozhi/ota/activate` | `POST` (HTTP) | 单设备本机模式立即自动激活（`device_id: 1`）。 |
 | `/xiaozhi/v1/`（可通过 `wsPath` 配置） | WebSocket | 单设备语音与 MCP 通道；配置 `authToken` 时校验 `Authorization: Bearer <authToken>`，新连接会替换旧会话。 |
 
-### 本机 AI Worker（`pkg/ai_worker/worker.py`，默认 `127.0.0.1:8001`）
+### 本机 AI Worker（`pkg/ai_worker/internal/worker.py`，默认 `127.0.0.1:27322`）
 
 | 路径 | 方法 | 说明 |
 | --- | --- | --- |

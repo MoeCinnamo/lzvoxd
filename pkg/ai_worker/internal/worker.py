@@ -64,7 +64,7 @@ _SUPPORTED_MODEL_SOURCES = {
     "hf": "huggingface",
 }
 WORKER_HOST = "127.0.0.1"
-WORKER_PORT = 8001
+WORKER_PORT = 27322
 HARDWARE_MODE = "auto"
 MODEL_SOURCE = DEFAULT_MODEL_SOURCE
 DEFAULT_VOICE = "zh_CN-huayan-medium"
@@ -131,7 +131,7 @@ def worker_ApplyConfig(
         default_tts_dir = DEFAULT_TTS_MODELS_DIR
 
     WORKER_HOST = str(cfg.get("aiWorkerHost", "127.0.0.1"))
-    WORKER_PORT = int(cfg.get("aiWorkerPort", 8001))
+    WORKER_PORT = int(cfg.get("aiWorkerPort", 27322))
     HARDWARE_MODE = str(cfg.get("hardwareMode", "auto")).lower()
     MODEL_SOURCE = worker_NormalizeModelSource(cfg.get("modelSource", DEFAULT_MODEL_SOURCE))
     DEFAULT_VOICE = str(tts_cfg.get("voice", "zh_CN-huayan-medium"))
@@ -160,8 +160,13 @@ def worker_ApplyConfig(
 
 
 def worker_log(level: str, message: str) -> None:
+    """Write one operational log line with a supported level prefix."""
+    normalized_level = str(level).upper()
+    if normalized_level not in {"DEBUG", "INFO", "WARN", "ERROR"}:
+        raise ValueError(f"Unsupported log level: {level}")
     ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    print(f"{ts} [{level}] {message}", flush=True)
+    stream = sys.stderr if normalized_level == "ERROR" else sys.stdout
+    print(f"{ts} [{normalized_level}] {message}", file=stream, flush=True)
 
 
 def _worker_ensureWithinDir(base_dir: str, target_path: str, label: str = "path") -> str:
@@ -534,7 +539,11 @@ def worker_Main() -> None:
         f"(devices={_ACTIVE_DEVICES}, available={_AVAILABLE_DEVICES}, voice={DEFAULT_VOICE}, "
         f"model_source={MODEL_SOURCE}, asr_models_dir={ASR_MODELS_DIR}, tts_models_dir={TTS_MODELS_DIR})",
     )
-    server = ThreadingHTTPServer((WORKER_HOST, WORKER_PORT), WorkerHandler)
+    try:
+        server = ThreadingHTTPServer((WORKER_HOST, WORKER_PORT), WorkerHandler)
+    except OSError as exc:
+        worker_log("ERROR", f"Failed to bind AI worker at http://{WORKER_HOST}:{WORKER_PORT}: {exc}")
+        sys.exit(1)
     preload_thread = threading.Thread(target=worker_PreloadModels, name="lzvoxd-model-preload", daemon=True)
     preload_thread.start()
     try:

@@ -72,7 +72,7 @@ Node.js 与 Python 端使用一致的优先级：`["npu", "gpu", "cpu"]`。
 
 ## 5. 本机 Python AI Worker（`pkg/ai_worker/worker.py`）
 
-基于 `ThreadingHTTPServer`（默认 `127.0.0.1:8001`）。
+基于 `ThreadingHTTPServer`（默认 `127.0.0.1:27322`）。
 
 ### 命令行参数
 - `--config <path>`（默认 `<仓库根目录>/config.json`）

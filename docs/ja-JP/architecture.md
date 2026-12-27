@@ -43,7 +43,7 @@ xiaozhi-server-node/
 │   │   ├── llm.js                # OpenAI 互換 SSE ストリーミング & 文分割
 │   │   └── llm.test.js           # ホワイトボックス単体テスト
 │   ├── logger/
-│   │   └── logger.js             # 標準 [INFO] / [WARN] / [ERROR] 英語ロガー
+│   │   └── logger.js             # 標準 [DEBUG] / [INFO] / [WARN] / [ERROR] 英語ロガー
 │   ├── protocol/
 │   │   ├── mcp.js                # デュアルバージョン MCP（2026-07-28 / 2024-11-05）
 │   │   ├── mcp.test.js           # ホワイトボックス単体テスト
@@ -90,7 +90,7 @@ xiaozhi-server-node/
 
 ## 2. エンドポイント一覧
 
-### メインサーバー（`internal/app/app.js`、既定 `0.0.0.0:8000`）
+### メインサーバー（`internal/app/app.js`、既定 `0.0.0.0:27321`）
 
 | パス | メソッド / プロトコル | 説明 |
 | --- | --- | --- |
@@ -99,7 +99,7 @@ xiaozhi-server-node/
 | `/xiaozhi/ota/activate` | `POST` (HTTP) | 単一デバイスローカルモードで即時自動有効化（`device_id: 1`）。 |
 | `/xiaozhi/v1/`（`wsPath` で変更可） | WebSocket | 単一デバイス音声・MCP チャネル。`authToken` 設定時は `Authorization: Bearer <authToken>` を検証し、新規接続で既存セッションを置換。 |
 
-### ローカル AI Worker（`pkg/ai_worker/worker.py`、既定 `127.0.0.1:8001`）
+### ローカル AI Worker（`pkg/ai_worker/internal/worker.py`、既定 `127.0.0.1:27322`）
 
 | パス | メソッド | 説明 |
 | --- | --- | --- |

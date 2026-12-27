@@ -24,7 +24,7 @@
 | JSON キー | 既定値 | CLI フラグ | 検証 / 備考 |
 | --- | --- | --- | --- |
 | `host` | `"0.0.0.0"` | `--host` | バインドアドレス |
-| `port` | `8000` | `--port` | 整数 `1..65535` |
+| `port` | `27321` | `--port` | 整数 `1..65535` |
 | `wsPath` | `"/xiaozhi/v1/"` | `--ws-path` | 末尾の余分な `/` を正規化 |
 | `wsPublicUrl` | `""` | `--ws-url` | OTA 返却の WebSocket URL を上書き |
 | `authToken` | `""` | `--token` | 任意の WS Bearer 認証トークン |
@@ -34,7 +34,7 @@
 | `aiWorkerAutoStart` | `true` | — | 明示的に `false` の場合のみ無効 |
 | `pythonBin` | `""` | — | Python 実行ファイル指定（空時は `python3`, `python`） |
 | `aiWorkerHost` | `"127.0.0.1"` | — | `aiWorkerUrl` 未指定時に使用 |
-| `aiWorkerPort` | `8001` | — | `aiWorkerUrl` 未指定時に使用 |
+| `aiWorkerPort` | `27322` | — | `aiWorkerUrl` 未指定時に使用 |
 | `aiWorkerUrl` | `""` | `--worker-url` | 既定 `http://<aiWorkerHost>:<aiWorkerPort>` |
 | `asr.language` | `"auto"` | `--lang` | `auto`, `zh`, `en`, `ja` |
 | `asr.model` | `"iic/SenseVoiceSmall"` | — | FunASR モデル名 |
@@ -56,10 +56,10 @@
 
 ## 3. ロガー（`internal/logger/logger.js`）
 
-エクスポート：`logger_Info`、`logger_Warn`、`logger_Error`。
+エクスポート：`logger_Debug`、`logger_Info`、`logger_Warn`、`logger_Error`。
 
-形式：`<プレフィックス><ISO-8601 タイムスタンプ> <メッセージ>[ | <詳細>]`
-- `[INFO] ` / `[WARN] ` は `stdout` へ出力。
+形式：`<yyyy-MM-dd HH:mm:ss> <プレフィックス><メッセージ>[ | <詳細>]`
+- `[DEBUG] ` / `[INFO] ` / `[WARN] ` は `stdout` へ出力。
 - `[ERROR] ` は `stderr` へ出力。
 - 運用ログは英語で統一し、`Error` オブジェクトは `detail.message` を出力。
 

@@ -55,4 +55,4 @@ python pkg/ai_worker/internal/worker.py
 
 ## 使用 Xiaozhi-ai.exe 測試
 
-將用戶端的 OTA 位址指向 `http://127.0.0.1:8000/xiaozhi/ota/`（或直接將 WebSocket 位址指向 `ws://127.0.0.1:8000/xiaozhi/v1/`）。
+將用戶端的 OTA 位址指向 `http://127.0.0.1:27321/xiaozhi/ota/`（或直接將 WebSocket 位址指向 `ws://127.0.0.1:27321/xiaozhi/v1/`）。

@@ -36,13 +36,13 @@ cp config.example.json config.json
 ```
 
 Key fields in `config.json`:
-- `host` / `port`: HTTP OTA + WebSocket bind address (default `0.0.0.0:8000`)
+- `host` / `port`: HTTP OTA + WebSocket bind address (default `0.0.0.0:27321`)
 - `authToken`: Optional Bearer token for WebSocket handshake
 - `llm.baseUrl`: e.g. `https://api.openai.com/v1` or local Ollama/vLLM URL
 - `llm.apiKey`: API key for your LLM endpoint
 - `llm.model`: Model name (e.g. `gpt-4o-mini`)
 - `hardwareMode`: `all` (default), `auto`, or explicit indexed/multi-device list (e.g. `npu`, `gpu:1`, `npu:0,gpu:1`)
-- `aiWorkerUrl`: Optional override; auto-derived from `aiWorkerHost` + `aiWorkerPort` (default `http://127.0.0.1:8001`)
+- `aiWorkerUrl`: Optional override; auto-derived from `aiWorkerHost` + `aiWorkerPort` (default `http://127.0.0.1:27322`)
 - `asr.language`: `auto`, `zh`, `en`, or `ja`
 - `tts.voice`: Default `xiao_ya`
 - `tts.language`: `zh`, `en`, or `ja`
@@ -63,7 +63,7 @@ node cmd/server/main.js
 CLI flags override `config.json`:
 
 ```sh
-node cmd/server/main.js --host 127.0.0.1 --port 8000 --hardware auto --voice xiao_ya --lang zh
+node cmd/server/main.js --host 127.0.0.1 --port 27321 --hardware auto --voice xiao_ya --lang zh
 ```
 
 ### 4. Start the Local AI Worker (FunASR + Piper TTS + OpenVINO)
@@ -76,4 +76,4 @@ python pkg/ai_worker/internal/worker.py
 
 ## Testing with Xiaozhi-ai.exe
 
-Point the client's OTA URL to `http://127.0.0.1:8000/xiaozhi/ota/` (or WebSocket URL directly to `ws://127.0.0.1:8000/xiaozhi/v1/`).
+Point the client's OTA URL to `http://127.0.0.1:27321/xiaozhi/ota/` (or WebSocket URL directly to `ws://127.0.0.1:27321/xiaozhi/v1/`).

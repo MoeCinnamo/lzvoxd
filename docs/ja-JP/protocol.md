@@ -16,7 +16,7 @@
     ```json
     {
       "websocket": {
-        "url": "ws://127.0.0.1:8000/xiaozhi/v1/",
+        "url": "ws://127.0.0.1:27321/xiaozhi/v1/",
         "token": "",
         "version": 1
       },
