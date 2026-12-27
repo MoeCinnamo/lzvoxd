@@ -1,0 +1,262 @@
+#!/usr/bin/env python3
+"""Lightweight local HTTP worker exposing /health, /asr (FunASR), and /tts (Piper TTS).
+
+Reads unified settings from config.json (override path with --config <path>).
+Supports Chinese (zh), English (en), and Japanese (ja) with OpenVINO hardware fallback:
+NPU (OpenVINO) -> GPU -> CPU.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from hardware import detect_available_devices, select_device
+
+
+def load_config(config_path: str) -> dict:
+    """Load unified config.json from disk, returning defaults when missing."""
+    if not os.path.exists(config_path):
+        return {}
+    with open(config_path, "r", encoding="utf-8") as fh:
+        data = json.load(fh)
+    return data if isinstance(data, dict) else {}
+
+
+_DEFAULT_CONFIG_PATH = os.path.abspath(
+    os.path.join(os.path.dirname(__file__), "..", "..", "config.json")
+)
+_CFG: dict = {}
+WORKER_HOST = "127.0.0.1"
+WORKER_PORT = 8001
+HARDWARE_MODE = "auto"
+DEFAULT_VOICE = "xiao_ya"
+DEFAULT_TTS_MODEL_PATH = ""
+PIPER_BIN = "piper"
+DEFAULT_ASR_MODEL = "iic/SenseVoiceSmall"
+
+_AVAILABLE_DEVICES = detect_available_devices()
+_ACTIVE_DEVICE, _DID_FALLBACK = select_device(HARDWARE_MODE, _AVAILABLE_DEVICES)
+_ASR_CACHE: dict[str, object] = {}
+
+
+def apply_config(cfg: dict) -> None:
+    """Apply loaded config.json fields to worker globals."""
+    global WORKER_HOST, WORKER_PORT, HARDWARE_MODE
+    global DEFAULT_VOICE, DEFAULT_TTS_MODEL_PATH, PIPER_BIN, DEFAULT_ASR_MODEL
+    global _ACTIVE_DEVICE, _DID_FALLBACK, _CFG
+
+    _CFG = cfg
+    asr_cfg = cfg.get("asr") if isinstance(cfg.get("asr"), dict) else {}
+    tts_cfg = cfg.get("tts") if isinstance(cfg.get("tts"), dict) else {}
+
+    WORKER_HOST = str(cfg.get("aiWorkerHost", "127.0.0.1"))
+    WORKER_PORT = int(cfg.get("aiWorkerPort", 8001))
+    HARDWARE_MODE = str(cfg.get("hardwareMode", "auto")).lower()
+    DEFAULT_VOICE = str(tts_cfg.get("voice", "xiao_ya"))
+    DEFAULT_TTS_MODEL_PATH = str(tts_cfg.get("modelPath", ""))
+    PIPER_BIN = str(tts_cfg.get("piperBin", "piper"))
+    DEFAULT_ASR_MODEL = str(asr_cfg.get("model", "iic/SenseVoiceSmall"))
+    _ACTIVE_DEVICE, _DID_FALLBACK = select_device(HARDWARE_MODE, _AVAILABLE_DEVICES)
+
+
+def log(level: str, message: str) -> None:
+    print(f"[{level}] {message}", flush=True)
+
+
+def get_asr_model(model_name: str, device: str):
+    """Lazily load and cache a FunASR model on the selected device."""
+    cache_key = f"{model_name}@{device}"
+    if cache_key in _ASR_CACHE:
+        return _ASR_CACHE[cache_key]
+
+    from funasr import AutoModel  # type: ignore
+
+    dev_map = {"npu": "cpu", "gpu": "cuda:0", "cpu": "cpu"}
+    runtime_device = dev_map.get(device, "cpu")
+    log("INFO", f"Loading FunASR model {model_name} (requested={device}, runtime={runtime_device})")
+    model = AutoModel(model=model_name, device=runtime_device, disable_update=True)
+    _ASR_CACHE[cache_key] = model
+    return model
+
+
+def transcribe_wav(wav_bytes: bytes, language: str, model_name: str, preferred_hw: str) -> dict:
+    """Transcribe 16 kHz mono WAV audio using FunASR."""
+    device, fallback = select_device(preferred_hw, _AVAILABLE_DEVICES)
+    if fallback:
+        log("WARN", f"Requested hardware '{preferred_hw}' unavailable; using '{device}'")
+
+    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
+        tmp.write(wav_bytes)
+        tmp_path = tmp.name
+
+    try:
+        model = get_asr_model(model_name or DEFAULT_ASR_MODEL, device)
+        lang_arg = language if language in ("zh", "en", "ja") else "auto"
+        res = model.generate(input=tmp_path, language=lang_arg, use_itn=True)
+        text = ""
+        if isinstance(res, list) and res:
+            raw = res[0].get("text", "") if isinstance(res[0], dict) else str(res[0])
+            text = str(raw).strip()
+        return {"text": text, "language": lang_arg, "device": device}
+    finally:
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
+
+
+def synthesize_piper(text: str, voice: str, language: str, sample_rate: int) -> tuple[bytes, int, str]:
+    """Synthesize speech with local Piper TTS CLI and return WAV bytes."""
+    model_path = DEFAULT_TTS_MODEL_PATH
+    if not model_path:
+        models_dir = os.path.join(os.path.dirname(__file__), "models")
+        candidate = os.path.join(models_dir, f"{voice}.onnx")
+        if os.path.exists(candidate):
+            model_path = candidate
+
+    if not model_path or not os.path.exists(model_path):
+        raise FileNotFoundError(
+            f"Piper voice model not found for voice '{voice}' (lang={language}). "
+            f"Set tts.modelPath in config.json or place {voice}.onnx in pkg/ai_worker/models/."
+        )
+
+    piper_exec = shutil.which(PIPER_BIN) or PIPER_BIN
+    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
+        out_path = tmp.name
+
+    try:
+        proc = subprocess.run(
+            [piper_exec, "--model", model_path, "--output_file", out_path],
+            input=text.encode("utf-8"),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            check=False,
+        )
+        if proc.returncode != 0:
+            raise RuntimeError(f"Piper failed ({proc.returncode}): {proc.stderr.decode('utf-8', 'ignore')[:240]}")
+        with open(out_path, "rb") as fh:
+            return fh.read(), sample_rate, voice
+    finally:
+        if os.path.exists(out_path):
+            os.remove(out_path)
+
+
+class WorkerHandler(BaseHTTPRequestHandler):
+    def _send_json(self, status: int, body: dict) -> None:
+        raw = json.dumps(body, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def _read_json(self) -> dict:
+        length = int(self.headers.get("Content-Length", "0"))
+        raw = self.rfile.read(length) if length > 0 else b"{}"
+        return json.loads(raw.decode("utf-8"))
+
+    def do_GET(self) -> None:  # noqa: N802
+        if self.path == "/health":
+            self._send_json(
+                200,
+                {
+                    "status": "ok",
+                    "service": "lzvoxd-ai-worker",
+                    "available_devices": _AVAILABLE_DEVICES,
+                    "selected_device": _ACTIVE_DEVICE,
+                    "fallback": _DID_FALLBACK,
+                    "default_voice": DEFAULT_VOICE,
+                    "languages": ["zh", "en", "ja"],
+                },
+            )
+            return
+        self._send_json(404, {"error": "Not found"})
+
+    def do_POST(self) -> None:  # noqa: N802
+        try:
+            payload = self._read_json()
+        except Exception as exc:
+            self._send_json(400, {"error": f"Invalid JSON: {exc}"})
+            return
+
+        if self.path == "/asr":
+            try:
+                wav_bytes = base64.b64decode(payload.get("audio_b64", ""))
+                result = transcribe_wav(
+                    wav_bytes=wav_bytes,
+                    language=str(payload.get("language", "auto")),
+                    model_name=str(payload.get("model", DEFAULT_ASR_MODEL)),
+                    preferred_hw=str(payload.get("hardware_mode", HARDWARE_MODE)),
+                )
+                self._send_json(200, result)
+            except Exception as exc:
+                log("ERROR", f"ASR error: {exc}")
+                self._send_json(500, {"error": str(exc)})
+            return
+
+        if self.path == "/tts":
+            try:
+                text = str(payload.get("text", "")).strip()
+                if not text:
+                    self._send_json(400, {"error": "Missing text"})
+                    return
+                audio, sr, voice = synthesize_piper(
+                    text=text,
+                    voice=str(payload.get("voice", DEFAULT_VOICE)),
+                    language=str(payload.get("language", "zh")),
+                    sample_rate=int(payload.get("sample_rate", 24000)),
+                )
+                self.send_response(200)
+                self.send_header("Content-Type", "audio/wav")
+                self.send_header("Content-Length", str(len(audio)))
+                self.send_header("X-Sample-Rate", str(sr))
+                self.send_header("X-Voice", voice)
+                self.end_headers()
+                self.wfile.write(audio)
+            except Exception as exc:
+                log("ERROR", f"TTS error: {exc}")
+                self._send_json(500, {"error": str(exc)})
+            return
+
+        self._send_json(404, {"error": "Not found"})
+
+    def log_message(self, fmt: str, *args) -> None:
+        log("INFO", f"{self.address_string()} {fmt % args}")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="lzvoxd local AI worker")
+    parser.add_argument("--config", default=_DEFAULT_CONFIG_PATH, help="Path to unified config.json")
+    parser.add_argument("--host", default=None, help="Override worker bind host")
+    parser.add_argument("--port", type=int, default=None, help="Override worker bind port")
+    args = parser.parse_args()
+
+    cfg = load_config(args.config)
+    if args.host:
+        cfg["aiWorkerHost"] = args.host
+    if args.port is not None:
+        cfg["aiWorkerPort"] = args.port
+    apply_config(cfg)
+
+    if _DID_FALLBACK:
+        log("WARN", f"Requested hardware '{HARDWARE_MODE}' unavailable; selected '{_ACTIVE_DEVICE}'")
+    log(
+        "INFO",
+        f"Starting lzvoxd AI worker on http://{WORKER_HOST}:{WORKER_PORT} "
+        f"(device={_ACTIVE_DEVICE}, available={_AVAILABLE_DEVICES}, voice={DEFAULT_VOICE})",
+    )
+    server = ThreadingHTTPServer((WORKER_HOST, WORKER_PORT), WorkerHandler)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        log("INFO", "Shutting down lzvoxd AI worker")
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()

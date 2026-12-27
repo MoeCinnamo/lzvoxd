@@ -1,0 +1,22 @@
+{
+  "name": "lzvoxd",
+  "version": "0.1.0",
+  "description": "Lightweight single-device XiaoZhi-compatible Node.js backend (zh/en/ja)",
+  "type": "module",
+  "main": "cmd/server/main.js",
+  "bin": {
+    "lzvoxd": "cmd/server/main.js"
+  },
+  "engines": {
+    "node": ">22.0.0"
+  },
+  "scripts": {
+    "start": "node cmd/server/main.js",
+    "test": "node --test internal/*/*.test.js tests/*/*.test.js",
+    "test:coverage": "COVERAGE=1 sh scripts/test.sh",
+    "check": "sh scripts/build.sh"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

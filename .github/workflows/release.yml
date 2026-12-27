@@ -1,0 +1,60 @@
+name: CD Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Verify & Package Release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "26"
+          cache: "npm"
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run build checks
+        run: sh scripts/build.sh
+
+      - name: Run tests with coverage
+        env:
+          COVERAGE: "1"
+        run: sh scripts/test.sh
+
+      - name: Package release and coverage archives
+        run: |
+          tar -czf "lzvoxd-${GITHUB_REF_NAME}.tar.gz" \
+            cmd internal pkg scripts docs README*.md config.example.json package.json package-lock.json DECISIONS.md
+          tar -czf "lzvoxd-coverage-${GITHUB_REF_NAME}.tar.gz" coverage/
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: lzvoxd-release-${{ github.ref_name }}
+          path: |
+            lzvoxd-${{ github.ref_name }}.tar.gz
+            lzvoxd-coverage-${{ github.ref_name }}.tar.gz
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            lzvoxd-${{ github.ref_name }}.tar.gz
+            lzvoxd-coverage-${{ github.ref_name }}.tar.gz

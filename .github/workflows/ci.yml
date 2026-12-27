@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  push:
+    branches: ["main", "master", "feature/**", "fix/**"]
+  pull_request:
+    branches: ["main", "master"]
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-coverage:
+    name: Build, Test & Coverage (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "26"
+          cache: "npm"
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run build checks
+        run: sh scripts/build.sh
+
+      - name: Run unit & black-box tests with coverage
+        env:
+          COVERAGE: "1"
+        run: sh scripts/test.sh
+
+      - name: Package coverage report archive
+        run: |
+          tar -czf coverage-report.tar.gz coverage/
+
+      - name: Upload coverage archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: lzvoxd-coverage-report
+          path: coverage-report.tar.gz
+          retention-days: 30
+
+  alpine-musl-compat:
+    name: Alpine Linux (musl libc) Check
+    runs-on: ubuntu-latest
+    container:
+      image: node:26-alpine
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run build checks on musl libc
+        run: sh scripts/build.sh
+
+      - name: Run tests on musl libc
+        run: sh scripts/test.sh

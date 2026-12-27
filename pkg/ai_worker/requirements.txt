@@ -1,0 +1,5 @@
+# Local AI worker dependencies for lzvoxd (FunASR + Piper TTS + OpenVINO)
+openvino>=2024.4.0
+funasr>=1.1.0
+modelscope>=1.18.0
+piper-tts>=1.2.0
