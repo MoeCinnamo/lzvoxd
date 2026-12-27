@@ -52,6 +52,21 @@ export function session_Create(ws, config, headers = {}) {
     }
   }
 
+  function session_sleep(ms, abortSignal) {
+    if (ms <= 0 || abortSignal?.aborted) return Promise.resolve();
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        if (abortSignal) abortSignal.removeEventListener("abort", onAbort);
+        resolve();
+      }, ms);
+      const onAbort = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      if (abortSignal) abortSignal.addEventListener("abort", onAbort, { once: true });
+    });
+  }
+
   async function session_speakSentence(text, abortSignal) {
     if (abortSignal.aborted) return;
     session_sendJson({
@@ -68,11 +83,31 @@ export function session_Create(ws, config, headers = {}) {
       frameDurationMs: config.audioFrameDurationMs,
       inputFormat: "wav",
     });
+
+    const frameMs = config.audioFrameDurationMs || 60;
+    const prebufferFrames = 3;
     let timestamp = 0;
-    for (const frame of frames) {
+    let sent = 0;
+    let nextSendAt = Date.now();
+
+    for (let i = 0; i < frames.length; i += 1) {
       if (abortSignal.aborted) return;
-      session_sendBinary(frame, timestamp);
-      timestamp += config.audioFrameDurationMs;
+      if (i >= prebufferFrames) {
+        const delay = nextSendAt - Date.now();
+        if (delay > 0) await session_sleep(delay, abortSignal);
+        if (abortSignal.aborted) return;
+      }
+      session_sendBinary(frames[i], timestamp);
+      timestamp += frameMs;
+      sent += 1;
+      if (i >= prebufferFrames - 1) {
+        nextSendAt = Math.max(nextSendAt, Date.now()) + frameMs;
+      }
+    }
+
+    if (sent > 0 && !abortSignal.aborted) {
+      await session_sleep(frameMs, abortSignal);
+      logger_Info(`TTS sent ${sent} frames (${sampleRate}Hz, ${frameMs}ms/frame) for session ${sessionId}`);
     }
   }
 
