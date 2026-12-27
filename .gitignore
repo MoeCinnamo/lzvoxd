@@ -1,9 +1,9 @@
 node_modules/
 config.json
-coverage/
+build/
+build_test/
 *.log
 .venv/
 __pycache__/
 *.pyc
 tmp/
-dist/
