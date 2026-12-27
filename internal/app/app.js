@@ -12,7 +12,20 @@ import { ota_HandleActivate, ota_HandleRequest } from "../protocol/ota.js";
 import { session_Create } from "../session/session.js";
 
 const APP_ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const APP_WORKER_SCRIPT = path.join(APP_ROOT_DIR, "pkg", "ai_worker", "worker.py");
+
+/**
+ * Resolves pkg/ai_worker/worker.py relative to the executable/config directory first,
+ * falling back to the repository root so packaged (including UPX-compressed) binaries work.
+ * @param {object} config - Runtime configuration.
+ * @returns {string} Path to worker.py.
+ */
+function app_resolveWorkerScript(config) {
+  const fromBase = config.baseDir
+    ? path.join(config.baseDir, "pkg", "ai_worker", "worker.py")
+    : "";
+  if (fromBase && fs.existsSync(fromBase)) return fromBase;
+  return path.join(APP_ROOT_DIR, "pkg", "ai_worker", "worker.py");
+}
 
 /**
  * Checks whether the local AI worker HTTP health endpoint is reachable.
@@ -39,8 +52,9 @@ async function app_startWorker(config) {
     logger_Info(`Reusing running AI worker at ${config.aiWorkerUrl}`);
     return null;
   }
-  if (!fs.existsSync(APP_WORKER_SCRIPT)) {
-    logger_Warn(`AI worker script not found: ${APP_WORKER_SCRIPT}`);
+  const workerScript = app_resolveWorkerScript(config);
+  if (!fs.existsSync(workerScript)) {
+    logger_Warn(`AI worker script not found: ${workerScript}`);
     return null;
   }
 
@@ -54,7 +68,7 @@ async function app_startWorker(config) {
     const attempt = await new Promise((resolve) => {
       const child = spawn(
         bin,
-        [APP_WORKER_SCRIPT, "--config", config.configPath, "--host", workerHost, "--port", workerPort],
+        [workerScript, "--config", config.configPath, "--host", workerHost, "--port", workerPort],
         { stdio: ["ignore", "pipe", "pipe"] }
       );
       child.once("error", () => resolve(null));

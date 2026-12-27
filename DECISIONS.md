@@ -1,5 +1,23 @@
 # Decisions
 
+## Target Statically Linked Single Executable with Co-Located `config.json`
+*DEC 05 — 2026-12-27* <a id="dec05"></a>
+
+### Context
+Deployments must be droppable onto any host with the same OS and CPU architecture without installing Node.js or `node_modules`, and UPX compression must not break runtime behavior.
+
+### Options Considered
+- **Require system Node.js + `node_modules`** — simple during development, but breaks single-binary portability.
+- **Node.js SEA (Single Executable Application) targeting Node > 22 (recommended 26) on Alpine/musl** — produces a portable single executable, reads `config.json` from `path.dirname(process.execPath)`, and stays compatible with UPX when compressing the base binary before blob injection.
+
+### Decision
+Target a statically linked single executable reading `config.json` from the executable's own directory (`config_ResolveExecDir`), using Node.js > 22 (recommended 26). Optional `BUILD_SEA=1` in `scripts/build.sh` prepares the SEA build step.
+
+### Implications
+For UPX compression of Node.js SEA binaries, compress the base binary before injecting the SEA blob rather than after. Native C++ addons remain prohibited so musl static linking stays clean.
+
+---
+
 ## Use `ffmpeg` Subprocess Bridge for Opus Framing
 *DEC 04 — 2026-12-27* <a id="dec04"></a>
 

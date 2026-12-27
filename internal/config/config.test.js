@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { config_Load, config_Validate } from "./config.js";
+import { config_Load, config_ResolveExecDir, config_Validate } from "./config.js";
+
+test("config_ResolveExecDir returns a valid directory", () => {
+  const dir = config_ResolveExecDir();
+  assert.ok(typeof dir === "string" && dir.length > 0);
+});
 
 test("config_Load loads config.example.json and applies CLI overrides", () => {
   const fromFile = config_Load(["--config", "config.example.json"]);

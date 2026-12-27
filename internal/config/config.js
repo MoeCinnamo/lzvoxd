@@ -76,15 +76,32 @@ function config_readJson(configPath, explicit) {
 }
 
 /**
- * Loads unified configuration from config.json and optional CLI overrides.
+ * Resolves the default directory for config.json.
+ * For packaged standalone executables (including UPX-compressed binaries), returns
+ * the directory containing the executable; for script execution via node, returns
+ * the repository root or current working directory.
+ * @returns {string} Base directory path.
+ */
+export function config_ResolveExecDir() {
+  const execBase = path.basename(process.execPath).toLowerCase();
+  const isNodeRuntime = execBase === "node" || execBase === "node.exe";
+  if (!isNodeRuntime) {
+    return path.dirname(process.execPath);
+  }
+  return process.cwd();
+}
+
+/**
+ * Loads unified configuration from config.json in the executable directory and optional CLI overrides.
  * @param {string[]} [argv] - CLI argument list.
- * @param {string} [cwd] - Base working directory.
+ * @param {string} [cwd] - Base directory override (defaults to config_ResolveExecDir()).
  * @returns {object} Normalized runtime configuration.
  */
-export function config_Load(argv = [], cwd = process.cwd()) {
+export function config_Load(argv = [], cwd = config_ResolveExecDir()) {
   const flags = config_parseArgs(argv);
   const explicitConfig = Boolean(flags.config);
   const configPath = path.resolve(cwd, flags.config || CONFIG_DEFAULT_PATH);
+  const baseDir = path.dirname(configPath);
   const jsonCfg = config_readJson(configPath, explicitConfig);
 
   const asr = jsonCfg.asr && typeof jsonCfg.asr === "object" ? jsonCfg.asr : {};
@@ -98,6 +115,7 @@ export function config_Load(argv = [], cwd = process.cwd()) {
   const aiWorkerUrl = (explicitWorkerUrl || `http://${aiWorkerHost}:${aiWorkerPort}`).replace(/\/+$/, "");
 
   const config = {
+    baseDir,
     configPath,
     host: String(flags.host ?? jsonCfg.host ?? CONFIG_DEFAULT_HOST),
     port: config_toInt(flags.port ?? jsonCfg.port, CONFIG_DEFAULT_PORT),

@@ -8,7 +8,7 @@
     "lzvoxd": "cmd/server/main.js"
   },
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">22.0.0"
   },
   "scripts": {
     "start": "node cmd/server/main.js",

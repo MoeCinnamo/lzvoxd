@@ -20,7 +20,7 @@
 ## 快速開始
 
 ### 環境需求
-- Node.js 20+（已於 Node.js `v26.13.0` 驗證）
+- Node.js **> 22**（推薦 **26**，已於 `v26.13.0` 驗證）
 - `ffmpeg`（用於 Opus 與 PCM 轉換）
 - Python 3.10+（用於本機 FunASR / Piper / OpenVINO Worker）
 - Windows 下需使用 **MSYS2** 執行 `scripts/build.sh` 與 `scripts/test.sh`

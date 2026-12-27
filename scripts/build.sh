@@ -3,6 +3,7 @@ set -eu
 
 # Unified build/check script for lzvoxd (POSIX sh, musl/Alpine friendly).
 # On Windows, execute via MSYS2.
+# Set BUILD_SEA=1 to generate the single-executable bundle metadata (Node.js SEA).
 
 echo "[INFO] Checking Node.js availability"
 if ! command -v node >/dev/null 2>&1; then
@@ -11,7 +12,12 @@ if ! command -v node >/dev/null 2>&1; then
 fi
 
 NODE_VER=$(node -v)
+NODE_MAJOR=$(echo "$NODE_VER" | sed -E 's/^v([0-9]+).*/\1/')
 echo "[INFO] Using Node.js ${NODE_VER}"
+if [ "$NODE_MAJOR" -le 22 ]; then
+  echo "[ERROR] Node.js > 22 is required (recommended: 26), got ${NODE_VER}" >&2
+  exit 1
+fi
 
 echo "[INFO] Running syntax checks on Node.js ESM modules"
 for file in cmd/server/*.js internal/*/*.js tests/*/*.js; do
@@ -33,6 +39,23 @@ if [ -n "$PY" ]; then
   "$PY" -m py_compile pkg/ai_worker/hardware.py pkg/ai_worker/worker.py
 else
   echo "[WARN] Python not found; skipped AI worker syntax check"
+fi
+
+if [ "${BUILD_SEA:-0}" = "1" ]; then
+  mkdir -p dist
+  echo "[INFO] Preparing Node.js SEA config in dist/sea-config.json"
+  cat > dist/sea-config.json <<'EOF'
+{
+  "main": "dist/lzvoxd.cjs",
+  "output": "dist/sea-prep.blob",
+  "disableExperimentalSEAWarning": true
+}
+EOF
+  echo "[INFO] To produce a UPX-safe statically linked single executable:"
+  echo "[INFO]   1. Bundle cmd/server/main.js -> dist/lzvoxd.cjs"
+  echo "[INFO]   2. node --experimental-sea-config dist/sea-config.json"
+  echo "[INFO]   3. Compress base static node binary with upx BEFORE injecting sea-prep.blob"
+  echo "[INFO]   4. Inject dist/sea-prep.blob with postject into dist/lzvoxd"
 fi
 
 echo "[INFO] Build check completed successfully"

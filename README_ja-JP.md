@@ -20,7 +20,7 @@
 ## クイックスタート
 
 ### 動作要件
-- Node.js 20+（Node.js `v26.13.0` で検証済み）
+- Node.js **> 22**（推奨 **26**、`v26.13.0` で検証済み）
 - `ffmpeg`（Opus / PCM 変換用）
 - Python 3.10+（ローカル FunASR / Piper / OpenVINO Worker 用）
 - Windows では **MSYS2** から `scripts/build.sh` および `scripts/test.sh` を実行してください

@@ -20,7 +20,7 @@ Documentation:
 ## Quick Start
 
 ### Requirements
-- Node.js 20+ (tested on Node.js `v26.13.0`)
+- Node.js **> 22** (recommended: **26**, tested on `v26.13.0`)
 - `ffmpeg` (for Opus/PCM conversion)
 - Python 3.10+ (for the local FunASR / Piper / OpenVINO worker)
 - On Windows: **MSYS2** is required to run `scripts/build.sh` and `scripts/test.sh`
