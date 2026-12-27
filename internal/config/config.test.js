@@ -13,7 +13,7 @@ test("config_Load loads config.example.json and applies CLI overrides", () => {
   assert.equal(fromFile.port, 8000);
   assert.equal(fromFile.aiWorkerUrl, "http://127.0.0.1:8001");
   assert.equal(fromFile.ttsVoice, "xiao_ya");
-  assert.equal(fromFile.hardwareMode, "auto");
+  assert.equal(fromFile.hardwareMode, "all");
 
   const overridden = config_Load([
     "--config", "config.example.json",
@@ -33,7 +33,8 @@ test("config_Load rejects missing explicit config path", () => {
 
 test("config_Validate accepts multi-device hardwareMode and rejects invalid values", () => {
   const base = config_Load(["--config", "config.example.json"]);
-  assert.doesNotThrow(() => config_Validate({ ...base, hardwareMode: "npu,gpu" }));
+  assert.doesNotThrow(() => config_Validate({ ...base, hardwareMode: "npu,gpu:1" }));
+  assert.doesNotThrow(() => config_Validate({ ...base, hardwareMode: "all" }));
   assert.doesNotThrow(() => config_Validate({ ...base, hardwareMode: "auto" }));
   assert.throws(() => config_Validate({ ...base, port: 0 }), /Invalid port/);
   assert.throws(() => config_Validate({ ...base, hardwareMode: "tpu" }), /Invalid hardwareMode/);
