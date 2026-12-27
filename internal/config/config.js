@@ -73,6 +73,19 @@ function config_parseWakeWords(raw) {
 }
 
 /**
+ * Parses allowed CORS origins into a deduplicated array of trimmed strings without trailing slashes.
+ * @param {unknown} raw - Raw allowOrigins configuration value.
+ * @returns {string[]} Normalized origin list.
+ */
+function config_parseCorsOrigins(raw) {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw) || raw.some((origin) => typeof origin !== "string" || !origin.trim())) {
+    throw new Error("Invalid user.cors.allowOrigins. Expected an array of non-empty strings");
+  }
+  return [...new Set(raw.map((origin) => origin.trim().replace(/\/+$/, "")))];
+}
+
+/**
  * Reads JSON configuration from disk. Returns an empty object when the default file is absent.
  * @param {string} configPath - Absolute path to config.json.
  * @param {boolean} explicit - Whether the user explicitly passed --config.
@@ -159,6 +172,7 @@ export function config_Load(argv = [], cwd = config_ResolveExecDir()) {
 
   const device = jsonCfg.device && typeof jsonCfg.device === "object" ? jsonCfg.device : {};
   const user = jsonCfg.user && typeof jsonCfg.user === "object" ? jsonCfg.user : {};
+  const userCors = user.cors && typeof user.cors === "object" && !Array.isArray(user.cors) ? user.cors : {};
   const asr = jsonCfg.asr && typeof jsonCfg.asr === "object" ? jsonCfg.asr : {};
   const tts = jsonCfg.tts && typeof jsonCfg.tts === "object" ? jsonCfg.tts : {};
   const llm = jsonCfg.llm && typeof jsonCfg.llm === "object" ? jsonCfg.llm : {};
@@ -176,6 +190,8 @@ export function config_Load(argv = [], cwd = config_ResolveExecDir()) {
     port: config_toInt(flags.port ?? device.port, CONFIG_DEFAULT_PORT),
     userHost: String(user.host ?? CONFIG_DEFAULT_USER_HOST),
     userPort: config_toInt(user.port, CONFIG_DEFAULT_USER_PORT),
+    userCorsAllowAll: userCors.allowAll === true,
+    userCorsAllowOrigins: config_parseCorsOrigins(userCors.allowOrigins),
     wsPath: String(flags["ws-path"] ?? jsonCfg.wsPath ?? "/xiaozhi/v1/"),
     wsPublicUrl: String(flags["ws-url"] ?? jsonCfg.wsPublicUrl ?? ""),
     authToken: String(flags.token ?? jsonCfg.authToken ?? ""),
@@ -233,6 +249,15 @@ export function config_Validate(config) {
   }
   if (config.userPort === config.port) {
     throw new Error(`user.port (${config.userPort}) must differ from device.port (${config.port})`);
+  }
+  if (typeof config.userCorsAllowAll !== "boolean") {
+    throw new Error(`Invalid user.cors.allowAll: ${config.userCorsAllowAll}`);
+  }
+  if (
+    !Array.isArray(config.userCorsAllowOrigins) ||
+    config.userCorsAllowOrigins.some((origin) => typeof origin !== "string" || !origin.trim())
+  ) {
+    throw new Error("Invalid user.cors.allowOrigins. Expected an array of non-empty strings");
   }
   const hwMode = String(config.hardwareMode || "").trim().toLowerCase();
   if (hwMode !== "auto" && hwMode !== "all") {
