@@ -2,8 +2,8 @@
 """Lightweight local HTTP worker exposing /health, /asr (FunASR), and /tts (Piper TTS).
 
 Reads unified settings from config.json (override path with --config <path>).
-Supports Chinese (zh), English (en), and Japanese (ja) with OpenVINO hardware fallback:
-NPU (OpenVINO) -> GPU -> CPU.
+Supports Chinese (zh), English (en), and Japanese (ja) with OpenVINO/multi-vendor GPU fallback:
+NPU (OpenVINO) -> GPU (NVIDIA CUDA / AMD ROCm / Intel XPU / OpenVINO / DirectML) -> CPU.
 """
 
 from __future__ import annotations
@@ -15,12 +15,27 @@ import os
 import shutil
 import subprocess
 import tempfile
+import warnings
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from hardware import detect_available_devices, select_device
+try:
+    from .hardware import (
+        hardware_DetectDetails,
+        hardware_ResolveFunAsrDevice,
+        hardware_SelectDevice,
+    )
+except ImportError:
+    from hardware import (
+        hardware_DetectDetails,
+        hardware_ResolveFunAsrDevice,
+        hardware_SelectDevice,
+    )
+
+# Suppress benign SyntaxWarning emitted by third-party `jamo` package on Python 3.12+.
+warnings.filterwarnings("ignore", category=SyntaxWarning, module=r"^jamo(\.|$)")
 
 
-def load_config(config_path: str) -> dict:
+def worker_LoadConfig(config_path: str) -> dict:
     """Load unified config.json from disk, returning defaults when missing."""
     if not os.path.exists(config_path):
         return {}
@@ -32,7 +47,6 @@ def load_config(config_path: str) -> dict:
 _DEFAULT_CONFIG_PATH = os.path.abspath(
     os.path.join(os.path.dirname(__file__), "..", "..", "config.json")
 )
-_CFG: dict = {}
 WORKER_HOST = "127.0.0.1"
 WORKER_PORT = 8001
 HARDWARE_MODE = "auto"
@@ -41,18 +55,18 @@ DEFAULT_TTS_MODEL_PATH = ""
 PIPER_BIN = "piper"
 DEFAULT_ASR_MODEL = "iic/SenseVoiceSmall"
 
-_AVAILABLE_DEVICES = detect_available_devices()
-_ACTIVE_DEVICE, _DID_FALLBACK = select_device(HARDWARE_MODE, _AVAILABLE_DEVICES)
+_HW_DETAILS = hardware_DetectDetails()
+_AVAILABLE_DEVICES = _HW_DETAILS["available_devices"]
+_ACTIVE_DEVICE, _DID_FALLBACK = hardware_SelectDevice(HARDWARE_MODE, _AVAILABLE_DEVICES)
 _ASR_CACHE: dict[str, object] = {}
 
 
-def apply_config(cfg: dict) -> None:
-    """Apply loaded config.json fields to worker globals."""
+def worker_ApplyConfig(cfg: dict) -> dict:
+    """Apply loaded config.json fields to worker globals and return normalized settings."""
     global WORKER_HOST, WORKER_PORT, HARDWARE_MODE
     global DEFAULT_VOICE, DEFAULT_TTS_MODEL_PATH, PIPER_BIN, DEFAULT_ASR_MODEL
-    global _ACTIVE_DEVICE, _DID_FALLBACK, _CFG
+    global _ACTIVE_DEVICE, _DID_FALLBACK
 
-    _CFG = cfg
     asr_cfg = cfg.get("asr") if isinstance(cfg.get("asr"), dict) else {}
     tts_cfg = cfg.get("tts") if isinstance(cfg.get("tts"), dict) else {}
 
@@ -63,41 +77,54 @@ def apply_config(cfg: dict) -> None:
     DEFAULT_TTS_MODEL_PATH = str(tts_cfg.get("modelPath", ""))
     PIPER_BIN = str(tts_cfg.get("piperBin", "piper"))
     DEFAULT_ASR_MODEL = str(asr_cfg.get("model", "iic/SenseVoiceSmall"))
-    _ACTIVE_DEVICE, _DID_FALLBACK = select_device(HARDWARE_MODE, _AVAILABLE_DEVICES)
+    _ACTIVE_DEVICE, _DID_FALLBACK = hardware_SelectDevice(HARDWARE_MODE, _AVAILABLE_DEVICES)
+
+    return {
+        "host": WORKER_HOST,
+        "port": WORKER_PORT,
+        "hardware_mode": HARDWARE_MODE,
+        "voice": DEFAULT_VOICE,
+        "asr_model": DEFAULT_ASR_MODEL,
+        "selected_device": _ACTIVE_DEVICE,
+        "fallback": _DID_FALLBACK,
+    }
 
 
-def log(level: str, message: str) -> None:
+def worker_log(level: str, message: str) -> None:
     print(f"[{level}] {message}", flush=True)
 
 
-def get_asr_model(model_name: str, device: str):
-    """Lazily load and cache a FunASR model on the selected device."""
-    cache_key = f"{model_name}@{device}"
+def worker_getAsrModel(model_name: str, device: str):
+    """Lazily load and cache a FunASR model on a safe runtime device."""
+    runtime_device = hardware_ResolveFunAsrDevice(device, _HW_DETAILS)
+    cache_key = f"{model_name}@{runtime_device}"
     if cache_key in _ASR_CACHE:
         return _ASR_CACHE[cache_key]
 
     from funasr import AutoModel  # type: ignore
 
-    dev_map = {"npu": "cpu", "gpu": "cuda:0", "cpu": "cpu"}
-    runtime_device = dev_map.get(device, "cpu")
-    log("INFO", f"Loading FunASR model {model_name} (requested={device}, runtime={runtime_device})")
+    worker_log(
+        "INFO",
+        f"Loading FunASR model {model_name} (requested={device}, runtime={runtime_device}, "
+        f"npu={_HW_DETAILS['npu_backends']}, gpu={_HW_DETAILS['gpu_backends']})",
+    )
     model = AutoModel(model=model_name, device=runtime_device, disable_update=True)
     _ASR_CACHE[cache_key] = model
     return model
 
 
-def transcribe_wav(wav_bytes: bytes, language: str, model_name: str, preferred_hw: str) -> dict:
+def worker_TranscribeWav(wav_bytes: bytes, language: str, model_name: str, preferred_hw: str) -> dict:
     """Transcribe 16 kHz mono WAV audio using FunASR."""
-    device, fallback = select_device(preferred_hw, _AVAILABLE_DEVICES)
+    device, fallback = hardware_SelectDevice(preferred_hw, _AVAILABLE_DEVICES)
     if fallback:
-        log("WARN", f"Requested hardware '{preferred_hw}' unavailable; using '{device}'")
+        worker_log("WARN", f"Requested hardware '{preferred_hw}' unavailable; using '{device}'")
 
     with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
         tmp.write(wav_bytes)
         tmp_path = tmp.name
 
     try:
-        model = get_asr_model(model_name or DEFAULT_ASR_MODEL, device)
+        model = worker_getAsrModel(model_name or DEFAULT_ASR_MODEL, device)
         lang_arg = language if language in ("zh", "en", "ja") else "auto"
         res = model.generate(input=tmp_path, language=lang_arg, use_itn=True)
         text = ""
@@ -110,7 +137,7 @@ def transcribe_wav(wav_bytes: bytes, language: str, model_name: str, preferred_h
             os.remove(tmp_path)
 
 
-def synthesize_piper(text: str, voice: str, language: str, sample_rate: int) -> tuple[bytes, int, str]:
+def worker_SynthesizePiper(text: str, voice: str, language: str, sample_rate: int) -> tuple[bytes, int, str]:
     """Synthesize speech with local Piper TTS CLI and return WAV bytes."""
     model_path = DEFAULT_TTS_MODEL_PATH
     if not model_path:
@@ -168,7 +195,10 @@ class WorkerHandler(BaseHTTPRequestHandler):
                     "status": "ok",
                     "service": "lzvoxd-ai-worker",
                     "available_devices": _AVAILABLE_DEVICES,
+                    "npu_backends": _HW_DETAILS["npu_backends"],
+                    "gpu_backends": _HW_DETAILS["gpu_backends"],
                     "selected_device": _ACTIVE_DEVICE,
+                    "funasr_runtime": hardware_ResolveFunAsrDevice(_ACTIVE_DEVICE, _HW_DETAILS),
                     "fallback": _DID_FALLBACK,
                     "default_voice": DEFAULT_VOICE,
                     "languages": ["zh", "en", "ja"],
@@ -187,7 +217,7 @@ class WorkerHandler(BaseHTTPRequestHandler):
         if self.path == "/asr":
             try:
                 wav_bytes = base64.b64decode(payload.get("audio_b64", ""))
-                result = transcribe_wav(
+                result = worker_TranscribeWav(
                     wav_bytes=wav_bytes,
                     language=str(payload.get("language", "auto")),
                     model_name=str(payload.get("model", DEFAULT_ASR_MODEL)),
@@ -195,7 +225,7 @@ class WorkerHandler(BaseHTTPRequestHandler):
                 )
                 self._send_json(200, result)
             except Exception as exc:
-                log("ERROR", f"ASR error: {exc}")
+                worker_log("ERROR", f"ASR error: {exc}")
                 self._send_json(500, {"error": str(exc)})
             return
 
@@ -205,7 +235,7 @@ class WorkerHandler(BaseHTTPRequestHandler):
                 if not text:
                     self._send_json(400, {"error": "Missing text"})
                     return
-                audio, sr, voice = synthesize_piper(
+                audio, sr, voice = worker_SynthesizePiper(
                     text=text,
                     voice=str(payload.get("voice", DEFAULT_VOICE)),
                     language=str(payload.get("language", "zh")),
@@ -219,33 +249,33 @@ class WorkerHandler(BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(audio)
             except Exception as exc:
-                log("ERROR", f"TTS error: {exc}")
+                worker_log("ERROR", f"TTS error: {exc}")
                 self._send_json(500, {"error": str(exc)})
             return
 
         self._send_json(404, {"error": "Not found"})
 
     def log_message(self, fmt: str, *args) -> None:
-        log("INFO", f"{self.address_string()} {fmt % args}")
+        worker_log("INFO", f"{self.address_string()} {fmt % args}")
 
 
-def main() -> None:
+def worker_Main() -> None:
     parser = argparse.ArgumentParser(description="lzvoxd local AI worker")
     parser.add_argument("--config", default=_DEFAULT_CONFIG_PATH, help="Path to unified config.json")
     parser.add_argument("--host", default=None, help="Override worker bind host")
     parser.add_argument("--port", type=int, default=None, help="Override worker bind port")
     args = parser.parse_args()
 
-    cfg = load_config(args.config)
+    cfg = worker_LoadConfig(args.config)
     if args.host:
         cfg["aiWorkerHost"] = args.host
     if args.port is not None:
         cfg["aiWorkerPort"] = args.port
-    apply_config(cfg)
+    worker_ApplyConfig(cfg)
 
     if _DID_FALLBACK:
-        log("WARN", f"Requested hardware '{HARDWARE_MODE}' unavailable; selected '{_ACTIVE_DEVICE}'")
-    log(
+        worker_log("WARN", f"Requested hardware '{HARDWARE_MODE}' unavailable; selected '{_ACTIVE_DEVICE}'")
+    worker_log(
         "INFO",
         f"Starting lzvoxd AI worker on http://{WORKER_HOST}:{WORKER_PORT} "
         f"(device={_ACTIVE_DEVICE}, available={_AVAILABLE_DEVICES}, voice={DEFAULT_VOICE})",
@@ -254,9 +284,9 @@ def main() -> None:
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        log("INFO", "Shutting down lzvoxd AI worker")
+        worker_log("INFO", "Shutting down lzvoxd AI worker")
         server.server_close()
 
 
 if __name__ == "__main__":
-    main()
+    worker_Main()

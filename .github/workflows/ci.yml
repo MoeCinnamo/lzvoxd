@@ -54,6 +54,37 @@ jobs:
           path: coverage-report.tar.gz
           retention-days: 30
 
+  ai-worker-test-and-coverage:
+    name: AI Worker Tests & Coverage
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install coverage tool
+        run: python -m pip install coverage
+
+      - name: Run independent ai_worker tests with coverage
+        env:
+          COVERAGE: "1"
+        run: sh scripts/test_ai_worker.sh
+
+      - name: Package ai_worker coverage archive
+        run: |
+          tar -czf ai-worker-coverage-report.tar.gz build_test/ai_worker_coverage/
+
+      - name: Upload ai_worker coverage archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: lzvoxd-ai-worker-coverage-report
+          path: ai-worker-coverage-report.tar.gz
+          retention-days: 30
+
   alpine-musl-compat:
     name: Alpine Linux (musl libc) Check
     runs-on: ubuntu-latest

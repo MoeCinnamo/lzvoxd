@@ -199,6 +199,10 @@ export function session_Create(ws, config, headers = {}) {
         mcpClient.mcp_HandleResponse(msg.payload);
         break;
       }
+      case "iot": {
+        logger_Info(`Received legacy "iot" message for session ${sessionId} (MCP is preferred)`);
+        break;
+      }
       default:
         logger_Info(`Unhandled message type "${msg.type}" for session ${sessionId}`);
     }
