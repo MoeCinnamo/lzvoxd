@@ -21,10 +21,10 @@ const APP_ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 
  */
 function app_resolveWorkerScript(config) {
   const fromBase = config.baseDir
-    ? path.join(config.baseDir, "pkg", "ai_worker", "worker.py")
+    ? path.join(config.baseDir, "pkg", "ai_worker", "internal", "worker.py")
     : "";
   if (fromBase && fs.existsSync(fromBase)) return fromBase;
-  return path.join(APP_ROOT_DIR, "pkg", "ai_worker", "worker.py");
+  return path.join(APP_ROOT_DIR, "pkg", "ai_worker", "internal", "worker.py");
 }
 
 /**
