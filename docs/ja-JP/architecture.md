@@ -1,5 +1,10 @@
 # lzvoxd（智声）アーキテクチャとディレクトリ構成
 
+関連ドキュメント：
+- プロトコル・セッション：[protocol.md](protocol.md)
+- 音声・AI クライアント・Python Worker：[audio-and-ai.md](audio-and-ai.md)
+- 設定・ログ・テスト・運用：[configuration-and-operations.md](configuration-and-operations.md)
+
 ## 1. ディレクトリ構成
 
 ```text
@@ -50,10 +55,10 @@ xiaozhi-server-node/
 │   └── tts/
 │       └── tts.js                # ローカル Piper TTS クライアント（/tts、既定: xiao_ya）
 ├── docs/
-│   ├── en/architecture.md
-│   ├── zh-CN/architecture.md
-│   ├── zh-TW/architecture.md
-│   └── ja-JP/architecture.md
+│   ├── en/                       # architecture.md, protocol.md, audio-and-ai.md, configuration-and-operations.md
+│   ├── zh-CN/                    # architecture.md, protocol.md, audio-and-ai.md, configuration-and-operations.md
+│   ├── zh-TW/                    # architecture.md, protocol.md, audio-and-ai.md, configuration-and-operations.md
+│   └── ja-JP/                    # architecture.md, protocol.md, audio-and-ai.md, configuration-and-operations.md
 ├── pkg/
 │   └── ai_worker/
 │       ├── hardware.py           # OpenVINO NPU -> GPU -> CPU 検出・フォールバック

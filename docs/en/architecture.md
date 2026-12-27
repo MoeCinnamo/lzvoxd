@@ -1,5 +1,10 @@
 # lzvoxd Architecture & Directory Layout
 
+Related docs:
+- Protocol & Session: [protocol.md](protocol.md)
+- Audio, AI Clients & Python Worker: [audio-and-ai.md](audio-and-ai.md)
+- Configuration, Logging, Testing & Operations: [configuration-and-operations.md](configuration-and-operations.md)
+
 ## 1. Directory Layout
 
 ```text
@@ -50,10 +55,10 @@ xiaozhi-server-node/
 │   └── tts/
 │       └── tts.js                # Local Piper TTS worker client (/tts, default: xiao_ya)
 ├── docs/
-│   ├── en/architecture.md
-│   ├── zh-CN/architecture.md
-│   ├── zh-TW/architecture.md
-│   └── ja-JP/architecture.md
+│   ├── en/                       # architecture.md, protocol.md, audio-and-ai.md, configuration-and-operations.md
+│   ├── zh-CN/                    # architecture.md, protocol.md, audio-and-ai.md, configuration-and-operations.md
+│   ├── zh-TW/                    # architecture.md, protocol.md, audio-and-ai.md, configuration-and-operations.md
+│   └── ja-JP/                    # architecture.md, protocol.md, audio-and-ai.md, configuration-and-operations.md
 ├── pkg/
 │   └── ai_worker/
 │       ├── hardware.py           # OpenVINO NPU -> GPU -> CPU probing & fallback

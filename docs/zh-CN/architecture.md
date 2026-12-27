@@ -1,5 +1,10 @@
 # lzvoxd（智声）架构与目录结构
 
+相关文档：
+- 协议与会话：[protocol.md](protocol.md)
+- 音频、AI 客户端与 Python Worker：[audio-and-ai.md](audio-and-ai.md)
+- 配置、日志、测试与运维：[configuration-and-operations.md](configuration-and-operations.md)
+
 ## 1. 目录结构
 
 ```text
@@ -50,10 +55,10 @@ xiaozhi-server-node/
 │   └── tts/
 │       └── tts.js                # 本机 Piper TTS 客户端（/tts，默认 xiao_ya）
 ├── docs/
-│   ├── en/architecture.md
-│   ├── zh-CN/architecture.md
-│   ├── zh-TW/architecture.md
-│   └── ja-JP/architecture.md
+│   ├── en/                       # architecture.md、protocol.md、audio-and-ai.md、configuration-and-operations.md
+│   ├── zh-CN/                    # architecture.md、protocol.md、audio-and-ai.md、configuration-and-operations.md
+│   ├── zh-TW/                    # architecture.md、protocol.md、audio-and-ai.md、configuration-and-operations.md
+│   └── ja-JP/                    # architecture.md、protocol.md、audio-and-ai.md、configuration-and-operations.md
 ├── pkg/
 │   └── ai_worker/
 │       ├── hardware.py           # OpenVINO NPU -> GPU -> CPU 探测与降级
