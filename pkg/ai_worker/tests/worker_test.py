@@ -12,6 +12,7 @@ from pkg.ai_worker.include import (
     hardware_SelectDevices,
     worker_ApplyConfig,
     worker_LoadConfig,
+    worker_SynthesizePiper,
 )
 
 
@@ -38,6 +39,12 @@ class TestAiWorkerBlackBox(unittest.TestCase):
     def test_public_explicit_unavailable_device_raises(self) -> None:
         with self.assertRaises(RuntimeError):
             hardware_SelectDevices("npu", ["cpu"])
+
+    def test_synthesize_rejects_path_traversal_and_header_injection(self) -> None:
+        with self.assertRaises(ValueError):
+            worker_SynthesizePiper("hello", "../secret", "en", 24000)
+        with self.assertRaises(ValueError):
+            worker_SynthesizePiper("hello", "xiao_ya\r\nX-Injected: 1", "zh", 24000)
 
 
 if __name__ == "__main__":

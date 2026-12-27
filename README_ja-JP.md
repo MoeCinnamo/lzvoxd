@@ -13,8 +13,8 @@
 - **ローカル音声処理（中国語 / 英語 / 日本語）**：
   - 音声認識（ASR）：**FunASR**（ローカル Python Worker）
   - 音声合成（TTS）：**Piper TTS**（既定音声：**Xiao Ya**、ユーザー選択可能）
-- **OpenAI 互換 LLM API**：`LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL` で設定するストリーミング `/v1/chat/completions` クライアント。
-- **ハードウェア自動フォールバック**：`NPU (OpenVINO) -> GPU -> CPU` の順で自動選択し、ユーザー指定（`HARDWARE_MODE=auto|npu|gpu|cpu`）にも対応。
+- **OpenAI 互換 LLM API**：`config.json`（`llm.baseUrl`、`llm.apiKey`、`llm.model`）で設定するストリーミング `/v1/chat/completions` クライアント。
+- **マルチベンダーハードウェア選択**：`all`（既定・全利用可能デバイスを同時使用）、`auto`（最優先の単一デバイスへ自動フォールバック）、または明示/インデックス指定（`npu`、`gpu:1`、`npu:0,gpu:1`、利用不可時は即終了）。
 - **Alpine Linux / musl libc 対応**：純 Node.js ESM、Go スタイル構成と `pkg_Func` 命名規則を採用。
 
 ## クイックスタート
@@ -48,7 +48,8 @@ node cmd/server/main.js
 
 ```sh
 python -m pip install -r pkg/ai_worker/requirements.txt
-python pkg/ai_worker/worker.py
+sh pkg/ai_worker/scripts/test.sh
+python pkg/ai_worker/internal/worker.py
 ```
 
 ## Xiaozhi-ai.exe でのテスト

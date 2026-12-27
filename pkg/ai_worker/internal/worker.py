@@ -12,6 +12,7 @@ import argparse
 import base64
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -142,19 +143,33 @@ def worker_TranscribeWav(wav_bytes: bytes, language: str, model_name: str, prefe
             os.remove(tmp_path)
 
 
+_VOICE_NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+def worker_validateVoice(voice: str) -> str:
+    """Validate voice name against a strict allowlist to prevent path traversal and header splitting."""
+    cleaned = str(voice or "").strip()
+    if not _VOICE_NAME_RE.fullmatch(cleaned):
+        raise ValueError(f"Invalid voice name: {cleaned!r}")
+    return cleaned
+
+
 def worker_SynthesizePiper(text: str, voice: str, language: str, sample_rate: int) -> tuple[bytes, int, str]:
     """Synthesize speech with local Piper TTS CLI and return WAV bytes."""
+    safe_voice = worker_validateVoice(voice)
     model_path = DEFAULT_TTS_MODEL_PATH
     if not model_path:
-        models_dir = os.path.join(os.path.dirname(__file__), "..", "models")
-        candidate = os.path.join(models_dir, f"{voice}.onnx")
+        models_dir = os.path.realpath(os.path.join(os.path.dirname(__file__), "..", "models"))
+        candidate = os.path.realpath(os.path.join(models_dir, f"{safe_voice}.onnx"))
+        if os.path.commonpath([models_dir, candidate]) != models_dir:
+            raise ValueError(f"Invalid voice model path for voice '{safe_voice}'")
         if os.path.exists(candidate):
             model_path = candidate
 
     if not model_path or not os.path.exists(model_path):
         raise FileNotFoundError(
-            f"Piper voice model not found for voice '{voice}' (lang={language}). "
-            f"Set tts.modelPath in config.json or place {voice}.onnx in pkg/ai_worker/models/."
+            f"Piper voice model not found for voice '{safe_voice}' (lang={language}). "
+            f"Set tts.modelPath in config.json or place {safe_voice}.onnx in pkg/ai_worker/models/."
         )
 
     piper_exec = shutil.which(PIPER_BIN) or PIPER_BIN
@@ -172,7 +187,7 @@ def worker_SynthesizePiper(text: str, voice: str, language: str, sample_rate: in
         if proc.returncode != 0:
             raise RuntimeError(f"Piper failed ({proc.returncode}): {proc.stderr.decode('utf-8', 'ignore')[:240]}")
         with open(out_path, "rb") as fh:
-            return fh.read(), sample_rate, voice
+            return fh.read(), sample_rate, safe_voice
     finally:
         if os.path.exists(out_path):
             os.remove(out_path)
@@ -246,13 +261,16 @@ class WorkerHandler(BaseHTTPRequestHandler):
                     language=str(payload.get("language", "zh")),
                     sample_rate=int(payload.get("sample_rate", 24000)),
                 )
+                safe_header_voice = re.sub(r"[^A-Za-z0-9_-]", "", str(voice))[:64] or DEFAULT_VOICE
                 self.send_response(200)
                 self.send_header("Content-Type", "audio/wav")
                 self.send_header("Content-Length", str(len(audio)))
-                self.send_header("X-Sample-Rate", str(sr))
-                self.send_header("X-Voice", voice)
+                self.send_header("X-Sample-Rate", str(int(sr)))
+                self.send_header("X-Voice", safe_header_voice)
                 self.end_headers()
                 self.wfile.write(audio)
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
             except Exception as exc:
                 worker_log("ERROR", f"TTS error: {exc}")
                 self._send_json(500, {"error": str(exc)})

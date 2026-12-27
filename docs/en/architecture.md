@@ -61,9 +61,19 @@ xiaozhi-server-node/
 │   └── ja-JP/                    # architecture.md, protocol.md, audio-and-ai.md, configuration-and-operations.md
 ├── pkg/
 │   └── ai_worker/
-│       ├── hardware.py           # OpenVINO NPU -> GPU -> CPU probing & fallback
-│       ├── requirements.txt      # Python worker dependencies
-│       └── worker.py             # Managed local HTTP worker (/health, /asr, /tts)
+│       ├── __init__.py           # Re-exports public symbols from include/
+│       ├── include/
+│       │   └── __init__.py       # Public exports for the main project
+│       ├── internal/
+│       │   ├── __init__.py
+│       │   ├── hardware.py       # Multi-vendor NPU/GPU/CPU probing & indexed selection
+│       │   ├── hardware_test.py  # White-box unit tests
+│       │   └── worker.py         # Managed local HTTP worker (/health, /asr, /tts)
+│       ├── tests/
+│       │   └── worker_test.py    # Black-box tests via include/
+│       ├── scripts/
+│       │   └── test.sh           # Independent test & coverage script
+│       └── requirements.txt      # Python worker dependencies
 ├── scripts/
 │   ├── build.sh                  # POSIX syntax/build check & SEA config (MSYS2 on Windows)
 │   └── test.sh                   # POSIX white-box/black-box test runner (MSYS2 on Windows)
@@ -133,7 +143,7 @@ For Piper TTS, `worker.py` uses `tts.modelPath` when set, otherwise looks for `p
   - Running via `node` / `node.exe`: `process.cwd()`.
 - **Validation (`config_Validate`)**:
   - `port`: integer `1..65535`
-  - `hardwareMode`: `auto | npu | gpu | cpu`
+  - `hardwareMode`: `all` (default), `auto`, or comma-separated `npu[:N]`, `gpu[:N]`, `cpu[:N]`
   - `asr.language`: `auto | zh | en | ja`
   - `tts.language`: `zh | en | ja`
   - `protocolVersion`: `1 | 2 | 3`
@@ -148,14 +158,15 @@ For Piper TTS, `worker.py` uses `tts.modelPath` when set, otherwise looks for `p
   - Listed in `--help` / `-h`: `--config`, `--host`, `--port`, `--hardware`, `--voice`, `--lang`, `--worker-url`
   - Additional supported flags: `--ws-path`, `--ws-url`, `--token`, `--tts-lang`, `--llm-base-url`, `--llm-api-key`, `--llm-model`
 
-## 6. Hardware Fallback Chain
+## 6. Hardware Selection Modes
 
-When `hardwareMode` is `"auto"` (in `config.json` or via `--hardware`), selection follows:
-`NPU (OpenVINO)` → `GPU` → `CPU`
+Priority order: `NPU (OpenVINO)` → `GPU (NVIDIA CUDA / AMD ROCm / Intel XPU / OpenVINO / DirectML)` → `CPU`.
 
-If an explicit mode (`npu` or `gpu`) is unavailable, both `internal/hardware/hardware.js` and `pkg/ai_worker/hardware.py` log `[WARN] ` and fall back along the remaining priority chain so the service remains usable.
+- **`all` (default)**: selects **all** available local devices simultaneously (ordered `npu -> gpu -> cpu`, including indexed devices such as `npu:0`, `gpu:0`, `gpu:1`).
+- **`auto`**: smart fallback to the single highest-priority available device.
+- **Explicit / indexed** (e.g., `npu`, `gpu:1`, `npu:0,gpu:1`): requires every specified device to be available; otherwise logs `[ERROR] ` and exits immediately.
 
-Note: In `pkg/ai_worker/worker.py`, `get_asr_model` currently maps runtime devices for FunASR `AutoModel` as `npu -> cpu`, `gpu -> cuda:0`, `cpu -> cpu`.
+In `pkg/ai_worker/internal/worker.py`, `worker_getAsrModel` calls `hardware_ResolveFunAsrDevice` to map indexed GPUs safely (`cuda:N` for CUDA/ROCm, `xpu:N` for Intel XPU, `cpu` otherwise).
 
 ## 7. Build, Test, SEA Packaging & CI/CD
 

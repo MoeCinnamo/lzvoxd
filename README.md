@@ -13,8 +13,11 @@ Documentation:
 - **Local Speech (zh / en / ja)**:
   - ASR: **FunASR** (local Python worker)
   - TTS: **Piper TTS** (default voice: **Xiao Ya**, user-selectable)
-- **OpenAI-compatible LLM**: Streaming `/v1/chat/completions` client configured via `LLM_BASE_URL`, `LLM_API_KEY`, and `LLM_MODEL`.
-- **Smart Hardware Fallback**: Selects `NPU (OpenVINO) -> GPU -> CPU` with user override (`HARDWARE_MODE=auto|npu|gpu|cpu`).
+- **OpenAI-compatible LLM**: Streaming `/v1/chat/completions` client configured in `config.json` (`llm.baseUrl`, `llm.apiKey`, `llm.model`).
+- **Multi-vendor Hardware Selection**:
+  - `all` (default): uses **all** available local devices simultaneously (`NPU -> GPU -> CPU`).
+  - `auto`: smart fallback to the single highest-priority available device.
+  - Explicit / indexed multi-device (e.g. `npu`, `gpu:1`, `npu:0,gpu:1`): exits with an error if any requested device is unavailable.
 - **Alpine Linux & musl libc friendly**: Pure Node.js ESM with Go-style module isolation (`pkg_Func` naming).
 
 ## Quick Start
@@ -38,8 +41,8 @@ Key fields in `config.json`:
 - `llm.baseUrl`: e.g. `https://api.openai.com/v1` or local Ollama/vLLM URL
 - `llm.apiKey`: API key for your LLM endpoint
 - `llm.model`: Model name (e.g. `gpt-4o-mini`)
-- `hardwareMode`: `auto` (default), `npu`, `gpu`, or `cpu`
-- `aiWorkerUrl`: Local AI worker endpoint (default `http://127.0.0.1:8001`)
+- `hardwareMode`: `all` (default), `auto`, or explicit indexed/multi-device list (e.g. `npu`, `gpu:1`, `npu:0,gpu:1`)
+- `aiWorkerUrl`: Optional override; auto-derived from `aiWorkerHost` + `aiWorkerPort` (default `http://127.0.0.1:8001`)
 - `asr.language`: `auto`, `zh`, `en`, or `ja`
 - `tts.voice`: Default `xiao_ya`
 - `tts.language`: `zh`, `en`, or `ja`
@@ -67,7 +70,8 @@ node cmd/server/main.js --host 127.0.0.1 --port 8000 --hardware auto --voice xia
 
 ```sh
 python -m pip install -r pkg/ai_worker/requirements.txt
-python pkg/ai_worker/worker.py
+sh pkg/ai_worker/scripts/test.sh
+python pkg/ai_worker/internal/worker.py
 ```
 
 ## Testing with Xiaozhi-ai.exe

@@ -61,9 +61,19 @@ xiaozhi-server-node/
 │   └── ja-JP/                    # architecture.md、protocol.md、audio-and-ai.md、configuration-and-operations.md
 ├── pkg/
 │   └── ai_worker/
-│       ├── hardware.py           # OpenVINO NPU -> GPU -> CPU 偵測與降級
-│       ├── requirements.txt      # Python Worker 相依清單
-│       └── worker.py             # 主程式託管的本機 HTTP Worker（/health、/asr、/tts）
+│       ├── __init__.py           # 自 include/ 再匯出公共介面
+│       ├── include/
+│       │   └── __init__.py       # 對主專案匯出的公共介面
+│       ├── internal/
+│       │   ├── __init__.py
+│       │   ├── hardware.py       # 多廠商 NPU/GPU/CPU 偵測與索引選擇
+│       │   ├── hardware_test.py  # 白盒單元測試
+│       │   └── worker.py         # 主程式託管的本機 HTTP Worker（/health、/asr、/tts）
+│       ├── tests/
+│       │   └── worker_test.py    # 透過 include/ 的黑盒測試
+│       ├── scripts/
+│       │   └── test.sh           # 獨立測試與覆蓋率腳本
+│       └── requirements.txt      # Python Worker 相依清單
 ├── scripts/
 │   ├── build.sh                  # 統一編譯檢查與 SEA 設定腳本（Windows 使用 MSYS2）
 │   └── test.sh                   # 統一白盒/黑盒測試腳本（Windows 使用 MSYS2）
@@ -133,7 +143,7 @@ Piper TTS 模型路徑解析順序：優先使用 `tts.modelPath`，否則尋找
   - 以 `node` / `node.exe` 執行腳本：`process.cwd()`。
 - **設定驗證（`config_Validate`）**：
   - `port`：整數 `1..65535`
-  - `hardwareMode`：`auto | npu | gpu | cpu`
+  - `hardwareMode`：`all`（預設）、`auto`，或逗號分隔的 `npu[:N]`、`gpu[:N]`、`cpu[:N]`
   - `asr.language`：`auto | zh | en | ja`
   - `tts.language`：`zh | en | ja`
   - `protocolVersion`：`1 | 2 | 3`
