@@ -166,11 +166,11 @@ export function config_Validate(config) {
     throw new Error(`Invalid port: ${config.port}`);
   }
   const hwMode = String(config.hardwareMode || "").trim().toLowerCase();
-  if (hwMode !== "auto") {
+  if (hwMode !== "auto" && hwMode !== "all") {
     const parts = hwMode.split(",").map((s) => s.trim()).filter(Boolean);
     if (parts.length === 0 || parts.some((p) => !["npu", "gpu", "cpu"].includes(p))) {
       throw new Error(
-        `Invalid hardwareMode "${config.hardwareMode}". Expected "auto" or comma-separated subset of: npu, gpu, cpu`
+        `Invalid hardwareMode "${config.hardwareMode}". Expected "auto", "all", or comma-separated subset of: npu, gpu, cpu`
       );
     }
   }

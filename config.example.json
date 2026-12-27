@@ -6,7 +6,7 @@
   "authToken": "",
   "protocolVersion": 1,
   "timezoneOffset": 480,
-  "hardwareMode": "auto",
+  "hardwareMode": "all",
   "aiWorkerAutoStart": true,
   "pythonBin": "",
   "aiWorkerHost": "127.0.0.1",
