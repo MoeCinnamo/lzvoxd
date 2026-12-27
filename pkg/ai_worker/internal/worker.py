@@ -45,7 +45,7 @@ def worker_LoadConfig(config_path: str) -> dict:
 
 
 _DEFAULT_CONFIG_PATH = os.path.abspath(
-    os.path.join(os.path.dirname(__file__), "..", "..", "config.json")
+    os.path.join(os.path.dirname(__file__), "..", "..", "..", "config.json")
 )
 WORKER_HOST = "127.0.0.1"
 WORKER_PORT = 8001
@@ -141,7 +141,7 @@ def worker_SynthesizePiper(text: str, voice: str, language: str, sample_rate: in
     """Synthesize speech with local Piper TTS CLI and return WAV bytes."""
     model_path = DEFAULT_TTS_MODEL_PATH
     if not model_path:
-        models_dir = os.path.join(os.path.dirname(__file__), "models")
+        models_dir = os.path.join(os.path.dirname(__file__), "..", "models")
         candidate = os.path.join(models_dir, f"{voice}.onnx")
         if os.path.exists(candidate):
             model_path = candidate

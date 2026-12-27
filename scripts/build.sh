@@ -36,7 +36,14 @@ fi
 
 if [ -n "$PY" ]; then
   echo "[INFO] Running syntax checks on Python AI worker"
-  "$PY" -m py_compile pkg/ai_worker/__init__.py pkg/ai_worker/hardware.py pkg/ai_worker/worker.py pkg/ai_worker/test_hardware.py
+  "$PY" -m py_compile \
+    pkg/ai_worker/__init__.py \
+    pkg/ai_worker/include/__init__.py \
+    pkg/ai_worker/internal/__init__.py \
+    pkg/ai_worker/internal/hardware.py \
+    pkg/ai_worker/internal/worker.py \
+    pkg/ai_worker/internal/hardware_test.py \
+    pkg/ai_worker/tests/worker_test.py
 else
   echo "[WARN] Python not found; skipped AI worker syntax check"
 fi

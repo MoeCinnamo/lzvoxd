@@ -72,7 +72,7 @@ jobs:
       - name: Run independent ai_worker tests with coverage
         env:
           COVERAGE: "1"
-        run: sh scripts/test_ai_worker.sh
+        run: sh pkg/ai_worker/scripts/test.sh
 
       - name: Package ai_worker coverage archive
         run: |

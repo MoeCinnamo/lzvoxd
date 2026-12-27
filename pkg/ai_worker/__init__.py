@@ -1,13 +1,11 @@
-"""Public exports for the lzvoxd ai_worker package."""
+"""pkg/ai_worker package entry re-exporting public symbols from include/."""
 
-from .hardware import (
+from .include import (
     HARDWARE_PRIORITY,
     hardware_DetectAvailable,
     hardware_DetectDetails,
     hardware_ResolveFunAsrDevice,
     hardware_SelectDevice,
-)
-from .worker import (
     worker_ApplyConfig,
     worker_LoadConfig,
     worker_Main,
