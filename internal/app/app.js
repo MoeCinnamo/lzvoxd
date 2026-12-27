@@ -59,6 +59,12 @@ async function app_startWorker(config) {
   }
 
   const candidates = config.pythonBin ? [config.pythonBin] : ["python3", "python"];
+  const execBase = path.basename(process.execPath).toLowerCase();
+  const isStandalone = execBase !== "node" && execBase !== "node.exe";
+  const workerArgs = [workerScript, "--config", config.configPath];
+  if (isStandalone && config.baseDir) {
+    workerArgs.push("--models-dir", path.join(config.baseDir, "models"));
+  }
   let proc = null;
 
   for (const bin of candidates) {
@@ -68,7 +74,7 @@ async function app_startWorker(config) {
     const attempt = await new Promise((resolve) => {
       const child = spawn(
         bin,
-        [workerScript, "--config", config.configPath, "--host", workerHost, "--port", workerPort],
+        [...workerArgs, "--host", workerHost, "--port", workerPort],
         { stdio: ["ignore", "pipe", "pipe"] }
       );
       child.once("error", () => resolve(null));

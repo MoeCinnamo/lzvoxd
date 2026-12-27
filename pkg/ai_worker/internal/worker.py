@@ -104,7 +104,11 @@ def _worker_resolveModelsDir(raw_dir: str, default_dir: str, config_dir: str | N
     return os.path.realpath(os.path.join(base, cleaned))
 
 
-def worker_ApplyConfig(cfg: dict, config_dir: str | None = None) -> dict:
+def worker_ApplyConfig(
+    cfg: dict,
+    config_dir: str | None = None,
+    default_models_dir: str | None = None,
+) -> dict:
     """Apply loaded config.json fields to worker globals and return normalized settings."""
     global WORKER_HOST, WORKER_PORT, HARDWARE_MODE, MODEL_SOURCE
     global DEFAULT_VOICE, DEFAULT_TTS_MODEL_PATH, DEFAULT_TTS_MODEL_REPO, PIPER_BIN, DEFAULT_ASR_MODEL
@@ -113,6 +117,16 @@ def worker_ApplyConfig(cfg: dict, config_dir: str | None = None) -> dict:
 
     asr_cfg = cfg.get("asr") if isinstance(cfg.get("asr"), dict) else {}
     tts_cfg = cfg.get("tts") if isinstance(cfg.get("tts"), dict) else {}
+
+    base_models_dir = default_models_dir
+    if not base_models_dir and getattr(sys, "frozen", False):
+        base_models_dir = os.path.join(os.path.dirname(os.path.realpath(sys.executable)), "models")
+    if base_models_dir:
+        default_tts_dir = os.path.realpath(base_models_dir)
+        default_asr_dir = os.path.realpath(os.path.join(default_tts_dir, "asr"))
+    else:
+        default_asr_dir = DEFAULT_ASR_MODELS_DIR
+        default_tts_dir = DEFAULT_TTS_MODELS_DIR
 
     WORKER_HOST = str(cfg.get("aiWorkerHost", "127.0.0.1"))
     WORKER_PORT = int(cfg.get("aiWorkerPort", 8001))
@@ -123,8 +137,8 @@ def worker_ApplyConfig(cfg: dict, config_dir: str | None = None) -> dict:
     DEFAULT_TTS_MODEL_REPO = str(tts_cfg.get("modelRepo", "")).strip()
     PIPER_BIN = str(tts_cfg.get("piperBin", "piper"))
     DEFAULT_ASR_MODEL = str(asr_cfg.get("model", "iic/SenseVoiceSmall"))
-    ASR_MODELS_DIR = _worker_resolveModelsDir(asr_cfg.get("modelsDir", ""), DEFAULT_ASR_MODELS_DIR, config_dir)
-    TTS_MODELS_DIR = _worker_resolveModelsDir(tts_cfg.get("modelsDir", ""), DEFAULT_TTS_MODELS_DIR, config_dir)
+    ASR_MODELS_DIR = _worker_resolveModelsDir(asr_cfg.get("modelsDir", ""), default_asr_dir, config_dir)
+    TTS_MODELS_DIR = _worker_resolveModelsDir(tts_cfg.get("modelsDir", ""), default_tts_dir, config_dir)
     _ACTIVE_DEVICES = hardware_SelectDevices(HARDWARE_MODE, _AVAILABLE_DEVICES)
     _ACTIVE_DEVICE = _ACTIVE_DEVICES[0]
 
@@ -167,12 +181,23 @@ def _worker_downloadRepo(repo_id: str, local_dir: str, model_source: str) -> str
     return str(snapshot_download(repo_id=repo_id, local_dir=local_dir))
 
 
+def _worker_isValidAsrDir(local_dir: str) -> bool:
+    """Return True when local_dir contains FunASR config.yaml and at least one weight file."""
+    if not os.path.isdir(local_dir):
+        return False
+    if not os.path.isfile(os.path.join(local_dir, "config.yaml")):
+        return False
+    weight_exts = (".pt", ".pth", ".onnx", ".bin", ".safetensors")
+    with os.scandir(local_dir) as entries:
+        return any(e.is_file() and e.name.lower().endswith(weight_exts) for e in entries)
+
+
 def worker_EnsureAsrModel(
     model_name: str,
     model_source: str | None = None,
     models_dir: str | None = None,
 ) -> str:
-    """Return local FunASR model directory, downloading from configured source when missing."""
+    """Return local FunASR model directory, downloading from configured source when missing or incomplete."""
     name = str(model_name or DEFAULT_ASR_MODEL).strip()
     if os.path.isdir(name):
         return os.path.realpath(name)
@@ -182,10 +207,8 @@ def worker_EnsureAsrModel(
     if os.path.commonpath([asr_root, local_dir]) != asr_root:
         raise ValueError(f"Invalid ASR model path for '{name}'")
 
-    if os.path.isdir(local_dir):
-        with os.scandir(local_dir) as entries:
-            if any(entries):
-                return local_dir
+    if _worker_isValidAsrDir(local_dir):
+        return local_dir
 
     source = worker_NormalizeModelSource(model_source if model_source is not None else MODEL_SOURCE)
     return _worker_downloadRepo(name, local_dir, source)
@@ -468,6 +491,7 @@ def worker_Main() -> None:
     parser.add_argument("--config", default=_DEFAULT_CONFIG_PATH, help="Path to unified config.json")
     parser.add_argument("--host", default=None, help="Override worker bind host")
     parser.add_argument("--port", type=int, default=None, help="Override worker bind port")
+    parser.add_argument("--models-dir", default=None, help="Override default base directory for ASR/TTS models")
     args = parser.parse_args()
 
     cfg = worker_LoadConfig(args.config)
@@ -476,7 +500,7 @@ def worker_Main() -> None:
     if args.port is not None:
         cfg["aiWorkerPort"] = args.port
     try:
-        worker_ApplyConfig(cfg, os.path.dirname(os.path.abspath(args.config)))
+        worker_ApplyConfig(cfg, os.path.dirname(os.path.abspath(args.config)), args.models_dir)
     except (RuntimeError, ValueError) as exc:
         worker_log("ERROR", str(exc))
         sys.exit(1)
