@@ -160,7 +160,15 @@ def worker_SynthesizePiper(text: str, voice: str, language: str, sample_rate: in
     model_path = DEFAULT_TTS_MODEL_PATH
     if not model_path:
         models_dir = os.path.realpath(os.path.join(os.path.dirname(__file__), "..", "models"))
-        candidate = os.path.realpath(os.path.join(models_dir, f"{safe_voice}.onnx"))
+        voice_model_files = {
+            "zh-CN-XiaoxiaoNeural": "zh-CN-XiaoxiaoNeural.onnx",
+            "en-US-JennyNeural": "en-US-JennyNeural.onnx",
+            "ja-JP-NanamiNeural": "ja-JP-NanamiNeural.onnx",
+        }
+        model_file = voice_model_files.get(safe_voice)
+        if not model_file:
+            raise ValueError(f"Unsupported voice '{safe_voice}'")
+        candidate = os.path.realpath(os.path.join(models_dir, model_file))
         if os.path.commonpath([models_dir, candidate]) != models_dir:
             raise ValueError(f"Invalid voice model path for voice '{safe_voice}'")
         if os.path.exists(candidate):
