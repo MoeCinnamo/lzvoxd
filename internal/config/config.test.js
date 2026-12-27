@@ -7,14 +7,18 @@ import test from "node:test";
 import {
   CONFIG_DEFAULT_AI_WORKER_PORT,
   CONFIG_DEFAULT_PORT,
+  CONFIG_DEFAULT_USER_HOST,
+  CONFIG_DEFAULT_USER_PORT,
   CONFIG_DEFAULT_WAKE_WORDS,
   config_Load,
   config_ResolveExecDir,
   config_Validate,
 } from "./config.js";
 
-test("config defaults use nonstandard server and worker ports", () => {
+test("config defaults use nonstandard server, user, and worker ports", () => {
   assert.equal(CONFIG_DEFAULT_PORT, 27321);
+  assert.equal(CONFIG_DEFAULT_USER_HOST, "0.0.0.0");
+  assert.equal(CONFIG_DEFAULT_USER_PORT, 27320);
   assert.equal(CONFIG_DEFAULT_AI_WORKER_PORT, 27322);
 });
 
@@ -26,6 +30,8 @@ test("config_ResolveExecDir returns a valid directory", () => {
 test("config_Load loads config.example.json and applies CLI overrides", () => {
   const fromFile = config_Load(["--config", "config.example.json"]);
   assert.equal(fromFile.port, 27321);
+  assert.equal(fromFile.userHost, "0.0.0.0");
+  assert.equal(fromFile.userPort, 27320);
   assert.equal(fromFile.aiWorkerUrl, "http://127.0.0.1:27322");
   assert.equal(fromFile.ttsVoice, "zh_CN-huayan-medium");
   assert.equal(fromFile.ttsModelRepo, "Trelis/piper-zh-cn-huayan-medium");
@@ -73,7 +79,9 @@ test("config_Validate accepts multi-device hardwareMode and rejects invalid valu
   assert.doesNotThrow(() => config_Validate({ ...base, hardwareMode: "npu,gpu:1" }));
   assert.doesNotThrow(() => config_Validate({ ...base, hardwareMode: "all" }));
   assert.doesNotThrow(() => config_Validate({ ...base, hardwareMode: "auto" }));
-  assert.throws(() => config_Validate({ ...base, port: 0 }), /Invalid port/);
+  assert.throws(() => config_Validate({ ...base, port: 0 }), /Invalid device\.port/);
+  assert.throws(() => config_Validate({ ...base, userPort: 0 }), /Invalid user\.port/);
+  assert.throws(() => config_Validate({ ...base, userPort: base.port }), /must differ from device\.port/);
   assert.throws(() => config_Validate({ ...base, hardwareMode: "tpu" }), /Invalid hardwareMode/);
   assert.throws(() => config_Validate({ ...base, asrLanguage: "fr" }), /Invalid asr\.language/);
   assert.throws(() => config_Validate({ ...base, ttsLanguage: "de" }), /Invalid tts\.language/);
@@ -84,4 +92,27 @@ test("config_Validate accepts multi-device hardwareMode and rejects invalid valu
   assert.doesNotThrow(() => config_Validate({ ...base, llmApiMode: "responses" }));
   assert.throws(() => config_Validate({ ...base, llmApiMode: "auto" }), /Invalid llm\.apiMode/);
   assert.throws(() => config_Validate({ ...base, wakeWords: [] }), /Invalid wakeWords/);
+});
+
+test("config_Load automatically migrates legacy top-level host/port to device block", () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "lzvoxd-config-migrate-"));
+  const configPath = path.join(tempDir, "config.json");
+
+  try {
+    fs.writeFileSync(
+      configPath,
+      JSON.stringify({ host: "127.0.0.1", port: 28001, wsPath: "/xiaozhi/v1/" })
+    );
+    const loaded = config_Load(["--config", configPath], tempDir);
+    assert.equal(loaded.host, "127.0.0.1");
+    assert.equal(loaded.port, 28001);
+
+    const rewritten = JSON.parse(fs.readFileSync(configPath, "utf8"));
+    assert.equal(Object.hasOwn(rewritten, "host"), false);
+    assert.equal(Object.hasOwn(rewritten, "port"), false);
+    assert.deepEqual(rewritten.device, { host: "127.0.0.1", port: 28001 });
+    assert.equal(rewritten.wsPath, "/xiaozhi/v1/");
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
 });

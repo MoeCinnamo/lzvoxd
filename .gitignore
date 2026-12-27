@@ -8,3 +8,4 @@ __pycache__/
 *.pyc
 tmp/
 pkg/ai_worker/models/
+data/

@@ -6,6 +6,7 @@ Languages: [English](README.md) | [简体中文](README_zh-CN.md) | [繁體中�
 
 Documentation:
 - Architecture & Directory Layout: [docs/en/architecture.md](docs/en/architecture.md)
+- User Backend API: [docs/en/user-api.md](docs/en/user-api.md)
 
 ## Key Features
 
@@ -36,7 +37,8 @@ cp config.example.json config.json
 ```
 
 Key fields in `config.json`:
-- `host` / `port`: HTTP OTA + WebSocket bind address (default `0.0.0.0:27321`)
+- `device.host` / `device.port`: HTTP OTA + WebSocket bind address (default `0.0.0.0:27321`; legacy top-level `host`/`port` are auto-migrated on startup)
+- `user.host` / `user.port`: Multi-user backend API bind address (default `0.0.0.0:27320`)
 - `authToken`: Optional Bearer token for WebSocket handshake
 - `llm.baseUrl`: e.g. `https://api.openai.com/v1` or local Ollama/vLLM URL
 - `llm.apiKey`: API key for your LLM endpoint

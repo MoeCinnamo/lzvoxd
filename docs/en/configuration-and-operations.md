@@ -23,8 +23,10 @@ If the default `config.json` is absent, defaults are used silently. If `--config
 
 | JSON Key | Default | CLI Flag | Validation / Notes |
 | --- | --- | --- | --- |
-| `host` | `"0.0.0.0"` | `--host` | Bind address |
-| `port` | `27321` | `--port` | Integer `1..65535` |
+| `device.host` | `"0.0.0.0"` | `--host` | Bind address (legacy top-level `host` auto-migrated) |
+| `device.port` | `27321` | `--port` | Integer `1..65535` (legacy top-level `port` auto-migrated) |
+| `user.host` | `"0.0.0.0"` | — | User backend API bind address |
+| `user.port` | `27320` | — | Integer `1..65535`, must differ from `device.port` |
 | `wsPath` | `"/xiaozhi/v1/"` | `--ws-path` | Trailing slashes normalized |
 | `wsPublicUrl` | `""` | `--ws-url` | Overrides advertised OTA WebSocket URL |
 | `authToken` | `""` | `--token` | Optional Bearer token for WS upgrades |

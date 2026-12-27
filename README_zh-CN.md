@@ -6,6 +6,7 @@
 
 文档：
 - 架构与目录结构：[docs/zh-CN/architecture.md](docs/zh-CN/architecture.md)
+- 用户后台接口：[docs/zh-CN/user-api.md](docs/zh-CN/user-api.md)
 
 ## 核心特性
 
@@ -36,7 +37,8 @@ cp config.example.json config.json
 ```
 
 常用配置项（`config.json`）：
-- `host` / `port`：HTTP OTA 与 WebSocket 监听地址（默认 `0.0.0.0:27321`）
+- `device.host` / `device.port`：HTTP OTA 与 WebSocket 监听地址（默认 `0.0.0.0:27321`；启动时自动迁移旧版顶层 `host`/`port`）
+- `user.host` / `user.port`：用户后台接口监听地址（默认 `0.0.0.0:27320`）
 - `authToken`：WebSocket 鉴权 Bearer Token（可选）
 - `llm.baseUrl`：大模型接口地址（如 `https://api.openai.com/v1` 或本地 Ollama/vLLM）
 - `llm.apiKey`：大模型 API Key

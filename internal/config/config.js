@@ -1,9 +1,13 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { logger_Info } from "../logger/logger.js";
+
 export const CONFIG_DEFAULT_PATH = "config.json";
 export const CONFIG_DEFAULT_HOST = "0.0.0.0";
 export const CONFIG_DEFAULT_PORT = 27321;
+export const CONFIG_DEFAULT_USER_HOST = "0.0.0.0";
+export const CONFIG_DEFAULT_USER_PORT = 27320;
 export const CONFIG_DEFAULT_AI_WORKER_PORT = 27322;
 export const CONFIG_DEFAULT_WAKE_WORDS = Object.freeze(["你好，小智"]);
 export const CONFIG_DEFAULT_VOICE = "zh_CN-huayan-medium";
@@ -106,6 +110,40 @@ export function config_ResolveExecDir() {
 }
 
 /**
+ * Migrates legacy top-level host/port keys into the device block and rewrites config.json.
+ * @param {object} jsonCfg - Parsed JSON configuration object.
+ * @param {string} configPath - Absolute path to config.json.
+ * @returns {object} Migrated configuration object.
+ */
+function config_migrateLegacyDevice(jsonCfg, configPath) {
+  const hasLegacyHost = Object.hasOwn(jsonCfg, "host");
+  const hasLegacyPort = Object.hasOwn(jsonCfg, "port");
+  if (!hasLegacyHost && !hasLegacyPort) return jsonCfg;
+
+  const existingDevice =
+    jsonCfg.device && typeof jsonCfg.device === "object" && !Array.isArray(jsonCfg.device)
+      ? jsonCfg.device
+      : {};
+  const device = { ...existingDevice };
+  if (hasLegacyHost) {
+    if (device.host === undefined) device.host = jsonCfg.host;
+  }
+  if (hasLegacyPort) {
+    if (device.port === undefined) device.port = jsonCfg.port;
+  }
+
+  const migrated = { device };
+  for (const [key, value] of Object.entries(jsonCfg)) {
+    if (key === "host" || key === "port" || key === "device") continue;
+    migrated[key] = value;
+  }
+
+  fs.writeFileSync(configPath, `${JSON.stringify(migrated, null, 2)}\n`, "utf8");
+  logger_Info(`Migrated legacy host/port to device block in ${configPath}`);
+  return migrated;
+}
+
+/**
  * Loads unified configuration from config.json in the executable directory and optional CLI overrides.
  * @param {string[]} [argv] - CLI argument list.
  * @param {string} [cwd] - Base directory override (defaults to config_ResolveExecDir()).
@@ -116,8 +154,11 @@ export function config_Load(argv = [], cwd = config_ResolveExecDir()) {
   const explicitConfig = Boolean(flags.config);
   const configPath = path.resolve(cwd, flags.config || CONFIG_DEFAULT_PATH);
   const baseDir = path.dirname(configPath);
-  const jsonCfg = config_readJson(configPath, explicitConfig);
+  const rawCfg = config_readJson(configPath, explicitConfig);
+  const jsonCfg = config_migrateLegacyDevice(rawCfg, configPath);
 
+  const device = jsonCfg.device && typeof jsonCfg.device === "object" ? jsonCfg.device : {};
+  const user = jsonCfg.user && typeof jsonCfg.user === "object" ? jsonCfg.user : {};
   const asr = jsonCfg.asr && typeof jsonCfg.asr === "object" ? jsonCfg.asr : {};
   const tts = jsonCfg.tts && typeof jsonCfg.tts === "object" ? jsonCfg.tts : {};
   const llm = jsonCfg.llm && typeof jsonCfg.llm === "object" ? jsonCfg.llm : {};
@@ -131,8 +172,10 @@ export function config_Load(argv = [], cwd = config_ResolveExecDir()) {
   const config = {
     baseDir,
     configPath,
-    host: String(flags.host ?? jsonCfg.host ?? CONFIG_DEFAULT_HOST),
-    port: config_toInt(flags.port ?? jsonCfg.port, CONFIG_DEFAULT_PORT),
+    host: String(flags.host ?? device.host ?? CONFIG_DEFAULT_HOST),
+    port: config_toInt(flags.port ?? device.port, CONFIG_DEFAULT_PORT),
+    userHost: String(user.host ?? CONFIG_DEFAULT_USER_HOST),
+    userPort: config_toInt(user.port, CONFIG_DEFAULT_USER_PORT),
     wsPath: String(flags["ws-path"] ?? jsonCfg.wsPath ?? "/xiaozhi/v1/"),
     wsPublicUrl: String(flags["ws-url"] ?? jsonCfg.wsPublicUrl ?? ""),
     authToken: String(flags.token ?? jsonCfg.authToken ?? ""),
@@ -183,7 +226,13 @@ export function config_Load(argv = [], cwd = config_ResolveExecDir()) {
  */
 export function config_Validate(config) {
   if (!Number.isInteger(config.port) || config.port < 1 || config.port > 65535) {
-    throw new Error(`Invalid port: ${config.port}`);
+    throw new Error(`Invalid device.port: ${config.port}`);
+  }
+  if (!Number.isInteger(config.userPort) || config.userPort < 1 || config.userPort > 65535) {
+    throw new Error(`Invalid user.port: ${config.userPort}`);
+  }
+  if (config.userPort === config.port) {
+    throw new Error(`user.port (${config.userPort}) must differ from device.port (${config.port})`);
   }
   const hwMode = String(config.hardwareMode || "").trim().toLowerCase();
   if (hwMode !== "auto" && hwMode !== "all") {

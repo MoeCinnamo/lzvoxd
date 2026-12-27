@@ -23,8 +23,10 @@
 
 | JSON 键 | 默认值 | CLI 参数 | 校验 / 说明 |
 | --- | --- | --- | --- |
-| `host` | `"0.0.0.0"` | `--host` | 监听地址 |
-| `port` | `27321` | `--port` | 整数 `1..65535` |
+| `device.host` | `"0.0.0.0"` | `--host` | 监听地址（启动时自动迁移旧版顶层 `host`） |
+| `device.port` | `27321` | `--port` | 整数 `1..65535`（启动时自动迁移旧版顶层 `port`） |
+| `user.host` | `"0.0.0.0"` | — | 用户后台接口监听地址 |
+| `user.port` | `27320` | — | 整数 `1..65535`，不能与 `device.port` 相同 |
 | `wsPath` | `"/xiaozhi/v1/"` | `--ws-path` | 自动去除末尾多余 `/` |
 | `wsPublicUrl` | `""` | `--ws-url` | 覆盖 OTA 返回的 WebSocket URL |
 | `authToken` | `""` | `--token` | 可选 WS Bearer 鉴权 Token |

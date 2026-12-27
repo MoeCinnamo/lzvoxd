@@ -11,6 +11,7 @@ import { hardware_ProbeWorker } from "../hardware/hardware.js";
 import { logger_Error, logger_Info, logger_Warn } from "../logger/logger.js";
 import { ota_HandleActivate, ota_HandleRequest } from "../protocol/ota.js";
 import { session_Create } from "../session/session.js";
+import { user_CreateHandler } from "../user/user.js";
 
 const APP_ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -187,9 +188,9 @@ function app_isAuthorized(req, expectedToken) {
 }
 
 /**
- * Starts the HTTP OTA and single-device WebSocket server and registers graceful shutdown.
+ * Starts the HTTP OTA, WebSocket, and user API servers and registers graceful shutdown.
  * @param {object} config - Validated runtime configuration.
- * @returns {Promise<{ server: http.Server, wss: WebSocketServer, close: () => Promise<void> }>}
+ * @returns {Promise<{ server: http.Server, userServer: http.Server, wss: WebSocketServer, close: () => Promise<void> }>}
  */
 export async function app_Run(config) {
   const workerProc = await app_startWorker(config);
@@ -289,13 +290,36 @@ export async function app_Run(config) {
     });
   });
 
+  const userHandler = user_CreateHandler(config, { startupProbeToken });
+  const userServer = http.createServer((req, res) => {
+    userHandler.handleRequest(req, res).catch((err) => {
+      logger_Error("Error handling user API request", err);
+      if (!res.headersSent) {
+        const body = JSON.stringify({ code: 500, message: "Internal server error" });
+        res.writeHead(500, { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) });
+        res.end(body);
+      } else {
+        res.end();
+      }
+    });
+  });
+
   try {
     await new Promise((resolve, reject) => {
       server.once("error", reject);
       server.listen(config.port, config.host, resolve);
     });
     await app_verifyBinding(config.host, config.port, startupProbeToken);
+
+    await new Promise((resolve, reject) => {
+      userServer.once("error", reject);
+      userServer.listen(config.userPort, config.userHost, resolve);
+    });
+    await app_verifyBinding(config.userHost, config.userPort, startupProbeToken);
   } catch (err) {
+    if (userServer.listening) {
+      await new Promise((resolve) => userServer.close(() => resolve()));
+    }
     if (server.listening) {
       await new Promise((resolve) => server.close(() => resolve()));
     }
@@ -308,19 +332,22 @@ export async function app_Run(config) {
 
   logger_Info(`HTTP OTA endpoint ready at http://${config.host}:${config.port}/xiaozhi/ota/`);
   logger_Info(`WebSocket endpoint ready at ws://${config.host}:${config.port}${wsPathNormalized}/`);
+  logger_Info(`User API endpoint ready at http://${config.userHost}:${config.userPort}/api`);
 
   async function close() {
     if (activeSession) {
       activeSession.session_Close();
       activeSession = null;
     }
+    userHandler.sessionStore.clear();
     await new Promise((resolve) => wss.close(() => resolve()));
     await new Promise((resolve) => server.close(() => resolve()));
+    await new Promise((resolve) => userServer.close(() => resolve()));
     if (workerProc && workerProc.exitCode === null && workerProc.signalCode === null) {
       logger_Info(`Stopping managed AI worker (pid=${workerProc.pid})`);
       await app_stopWorker(workerProc);
     }
   }
 
-  return { server, wss, close };
+  return { server, userServer, wss, close };
 }

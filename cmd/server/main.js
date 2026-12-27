@@ -2,6 +2,11 @@
 import { app_Run } from "../../internal/app/app.js";
 import { config_Load } from "../../internal/config/config.js";
 import { logger_Error, logger_Info } from "../../internal/logger/logger.js";
+import {
+  user_NeedsSetup,
+  user_ResolveDataDir,
+  user_SetupAdminInteractive,
+} from "../../internal/user/user.js";
 
 /**
  * Prints localized CLI usage text to stdout.
@@ -36,6 +41,11 @@ async function main_Run() {
   if (config.help) {
     main_printHelp();
     return;
+  }
+
+  const dataDir = user_ResolveDataDir(config);
+  if (user_NeedsSetup(dataDir)) {
+    await user_SetupAdminInteractive({ dataDir });
   }
 
   const app = await app_Run(config);
