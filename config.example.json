@@ -1,6 +1,12 @@
 {
-  "host": "0.0.0.0",
-  "port": 27321,
+  "device": {
+    "host": "0.0.0.0",
+    "port": 27321
+  },
+  "user": {
+    "host": "0.0.0.0",
+    "port": 27320
+  },
   "wsPath": "/xiaozhi/v1/",
   "wsPublicUrl": "",
   "authToken": "",
