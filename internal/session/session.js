@@ -24,6 +24,7 @@ export function session_Create(ws, config, headers = {}) {
   let listening = false;
   let speaking = false;
   let activeAbort = null;
+  let audioFrameDurationMs = config.audioFrameDurationMs;
   let audioFrames = [];
   const history = [{ role: "system", content: config.llmSystemPrompt }];
 
@@ -80,11 +81,11 @@ export function session_Create(ws, config, headers = {}) {
     const frames = await audio_EncodeOpusFrames(audio, {
       ffmpegPath: config.ffmpegPath,
       sampleRate,
-      frameDurationMs: config.audioFrameDurationMs,
+      frameDurationMs: audioFrameDurationMs,
       inputFormat: "wav",
     });
 
-    const frameMs = config.audioFrameDurationMs || 60;
+    const frameMs = audioFrameDurationMs || 60;
     const prebufferFrames = 3;
     let timestamp = 0;
     let sent = 0;
@@ -124,7 +125,7 @@ export function session_Create(ws, config, headers = {}) {
       const wav = await audio_DecodeOpusFramesToWav(captured, {
         ffmpegPath: config.ffmpegPath,
         inputSampleRate: config.audioInputSampleRate,
-        frameDurationMs: config.audioFrameDurationMs,
+        frameDurationMs: audioFrameDurationMs,
       });
       const asrResult = await asr_Transcribe(wav, config, controller.signal);
       if (controller.signal.aborted || !asrResult.text) {
@@ -185,6 +186,10 @@ export function session_Create(ws, config, headers = {}) {
         if (Number.isInteger(msg.version) && [1, 2, 3].includes(msg.version)) {
           protocolVersion = msg.version;
         }
+        const requestedFrameDurationMs = Number(msg.audio_params?.frame_duration);
+        audioFrameDurationMs = [20, 60].includes(requestedFrameDurationMs)
+          ? requestedFrameDurationMs
+          : config.audioFrameDurationMs;
         session_sendJson({
           type: "hello",
           transport: "websocket",
@@ -193,7 +198,7 @@ export function session_Create(ws, config, headers = {}) {
             format: "opus",
             sample_rate: config.audioOutputSampleRate,
             channels: 1,
-            frame_duration: config.audioFrameDurationMs,
+            frame_duration: audioFrameDurationMs,
           },
         });
         logger_Info(`Session hello acknowledged: ${sessionId} (device=${deviceId}, v${protocolVersion})`);
