@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import warnings
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -51,11 +52,26 @@ def worker_LoadConfig(config_path: str) -> dict:
 _DEFAULT_CONFIG_PATH = os.path.abspath(
     os.path.join(os.path.dirname(__file__), "..", "..", "..", "config.json")
 )
+DEFAULT_MODELS_DIR = os.path.realpath(os.path.join(os.path.dirname(__file__), "..", "models"))
+DEFAULT_MODEL_SOURCE = "modelscope"
+_SUPPORTED_MODEL_SOURCES = {
+    "modelscope": "modelscope",
+    "ms": "modelscope",
+    "huggingface": "huggingface",
+    "hf": "huggingface",
+}
+_VOICE_MODEL_FILES = {
+    "zh-CN-XiaoxiaoNeural": "zh-CN-XiaoxiaoNeural.onnx",
+    "en-US-JennyNeural": "en-US-JennyNeural.onnx",
+    "ja-JP-NanamiNeural": "ja-JP-NanamiNeural.onnx",
+}
 WORKER_HOST = "127.0.0.1"
 WORKER_PORT = 8001
 HARDWARE_MODE = "auto"
+MODEL_SOURCE = DEFAULT_MODEL_SOURCE
 DEFAULT_VOICE = "xiao_ya"
 DEFAULT_TTS_MODEL_PATH = ""
+DEFAULT_TTS_MODEL_REPO = ""
 PIPER_BIN = "piper"
 DEFAULT_ASR_MODEL = "iic/SenseVoiceSmall"
 
@@ -66,10 +82,23 @@ _ACTIVE_DEVICE = _ACTIVE_DEVICES[0]
 _ASR_CACHE: dict[str, object] = {}
 
 
+def worker_NormalizeModelSource(source: str | None) -> str:
+    """Normalize and validate configured model download source ('modelscope' or 'huggingface')."""
+    cleaned = str(source or DEFAULT_MODEL_SOURCE).strip().lower()
+    if not cleaned:
+        return DEFAULT_MODEL_SOURCE
+    normalized = _SUPPORTED_MODEL_SOURCES.get(cleaned)
+    if not normalized:
+        raise ValueError(
+            f"Unsupported modelSource {source!r}. Expected 'modelscope' or 'huggingface'."
+        )
+    return normalized
+
+
 def worker_ApplyConfig(cfg: dict) -> dict:
     """Apply loaded config.json fields to worker globals and return normalized settings."""
-    global WORKER_HOST, WORKER_PORT, HARDWARE_MODE
-    global DEFAULT_VOICE, DEFAULT_TTS_MODEL_PATH, PIPER_BIN, DEFAULT_ASR_MODEL
+    global WORKER_HOST, WORKER_PORT, HARDWARE_MODE, MODEL_SOURCE
+    global DEFAULT_VOICE, DEFAULT_TTS_MODEL_PATH, DEFAULT_TTS_MODEL_REPO, PIPER_BIN, DEFAULT_ASR_MODEL
     global _ACTIVE_DEVICE, _ACTIVE_DEVICES
 
     asr_cfg = cfg.get("asr") if isinstance(cfg.get("asr"), dict) else {}
@@ -78,8 +107,10 @@ def worker_ApplyConfig(cfg: dict) -> dict:
     WORKER_HOST = str(cfg.get("aiWorkerHost", "127.0.0.1"))
     WORKER_PORT = int(cfg.get("aiWorkerPort", 8001))
     HARDWARE_MODE = str(cfg.get("hardwareMode", "auto")).lower()
+    MODEL_SOURCE = worker_NormalizeModelSource(cfg.get("modelSource", DEFAULT_MODEL_SOURCE))
     DEFAULT_VOICE = str(tts_cfg.get("voice", "xiao_ya"))
     DEFAULT_TTS_MODEL_PATH = str(tts_cfg.get("modelPath", ""))
+    DEFAULT_TTS_MODEL_REPO = str(tts_cfg.get("modelRepo", "")).strip()
     PIPER_BIN = str(tts_cfg.get("piperBin", "piper"))
     DEFAULT_ASR_MODEL = str(asr_cfg.get("model", "iic/SenseVoiceSmall"))
     _ACTIVE_DEVICES = hardware_SelectDevices(HARDWARE_MODE, _AVAILABLE_DEVICES)
@@ -89,8 +120,10 @@ def worker_ApplyConfig(cfg: dict) -> dict:
         "host": WORKER_HOST,
         "port": WORKER_PORT,
         "hardware_mode": HARDWARE_MODE,
+        "model_source": MODEL_SOURCE,
         "voice": DEFAULT_VOICE,
         "asr_model": DEFAULT_ASR_MODEL,
+        "tts_model_repo": DEFAULT_TTS_MODEL_REPO,
         "selected_device": _ACTIVE_DEVICE,
         "selected_devices": _ACTIVE_DEVICES,
     }
@@ -100,23 +133,145 @@ def worker_log(level: str, message: str) -> None:
     print(f"[{level}] {message}", flush=True)
 
 
+def _worker_safeModelSubdir(model_name: str) -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9_.-]+", "__", str(model_name or "").strip()).strip("._")
+    if not cleaned:
+        raise ValueError(f"Invalid model name: {model_name!r}")
+    return cleaned
+
+
+def _worker_downloadRepo(repo_id: str, local_dir: str, model_source: str) -> str:
+    source = worker_NormalizeModelSource(model_source)
+    os.makedirs(local_dir, exist_ok=True)
+    worker_log("INFO", f"Downloading model '{repo_id}' from {source} -> {local_dir}")
+    if source == "modelscope":
+        from modelscope import snapshot_download  # type: ignore
+
+        return str(snapshot_download(repo_id, local_dir=local_dir))
+    from huggingface_hub import snapshot_download  # type: ignore
+
+    return str(snapshot_download(repo_id=repo_id, local_dir=local_dir))
+
+
+def worker_EnsureAsrModel(
+    model_name: str,
+    model_source: str | None = None,
+    models_dir: str | None = None,
+) -> str:
+    """Return local FunASR model directory, downloading from configured source when missing."""
+    name = str(model_name or DEFAULT_ASR_MODEL).strip()
+    if os.path.isdir(name):
+        return os.path.realpath(name)
+
+    base_dir = os.path.realpath(models_dir or DEFAULT_MODELS_DIR)
+    asr_root = os.path.realpath(os.path.join(base_dir, "asr"))
+    local_dir = os.path.realpath(os.path.join(asr_root, _worker_safeModelSubdir(name)))
+    if os.path.commonpath([asr_root, local_dir]) != asr_root:
+        raise ValueError(f"Invalid ASR model path for '{name}'")
+
+    if os.path.isdir(local_dir):
+        with os.scandir(local_dir) as entries:
+            if any(entries):
+                return local_dir
+
+    source = worker_NormalizeModelSource(model_source if model_source is not None else MODEL_SOURCE)
+    return _worker_downloadRepo(name, local_dir, source)
+
+
+def worker_EnsureTtsModel(
+    voice: str,
+    model_path: str = "",
+    model_source: str | None = None,
+    models_dir: str | None = None,
+    model_repo: str = "",
+) -> str:
+    """Return local Piper TTS .onnx path, downloading from configured source when missing and repo is set."""
+    safe_voice = worker_validateVoice(voice)
+    explicit_path = str(model_path or "").strip()
+    if explicit_path and os.path.exists(explicit_path):
+        return explicit_path
+
+    base_dir = os.path.realpath(models_dir or DEFAULT_MODELS_DIR)
+    os.makedirs(base_dir, exist_ok=True)
+    model_file = _VOICE_MODEL_FILES.get(safe_voice, f"{safe_voice}.onnx")
+    candidate = os.path.realpath(os.path.join(base_dir, model_file))
+    if os.path.commonpath([base_dir, candidate]) != base_dir:
+        raise ValueError(f"Invalid voice model path for voice '{safe_voice}'")
+    if os.path.exists(candidate):
+        return candidate
+
+    repo = str(model_repo or DEFAULT_TTS_MODEL_REPO).strip()
+    if repo:
+        source = worker_NormalizeModelSource(model_source if model_source is not None else MODEL_SOURCE)
+        target_dir = os.path.realpath(os.path.join(base_dir, "tts", _worker_safeModelSubdir(safe_voice)))
+        if os.path.commonpath([base_dir, target_dir]) != base_dir:
+            raise ValueError(f"Invalid TTS model download directory for voice '{safe_voice}'")
+        _worker_downloadRepo(repo, target_dir, source)
+        for root, _dirs, files in os.walk(target_dir):
+            if model_file in files:
+                return os.path.join(root, model_file)
+            for fname in files:
+                if fname.endswith(".onnx"):
+                    return os.path.join(root, fname)
+
+    if safe_voice not in _VOICE_MODEL_FILES and not explicit_path:
+        raise ValueError(f"Unsupported voice '{safe_voice}'")
+    raise FileNotFoundError(
+        f"Piper voice model not found for voice '{safe_voice}'. "
+        f"Set tts.modelPath or tts.modelRepo in config.json, or place {model_file} in {base_dir}."
+    )
+
+
 def worker_getAsrModel(model_name: str, device: str):
-    """Lazily load and cache a FunASR model on a safe runtime device."""
+    """Lazily load (and auto-download if missing) a FunASR model on a safe runtime device."""
     runtime_device = hardware_ResolveFunAsrDevice(device, _HW_DETAILS)
     cache_key = f"{model_name}@{runtime_device}"
     if cache_key in _ASR_CACHE:
         return _ASR_CACHE[cache_key]
 
+    local_model_dir = worker_EnsureAsrModel(model_name, MODEL_SOURCE, DEFAULT_MODELS_DIR)
     from funasr import AutoModel  # type: ignore
 
     worker_log(
         "INFO",
-        f"Loading FunASR model {model_name} (requested={device}, runtime={runtime_device}, "
-        f"npu={_HW_DETAILS['npu_backends']}, gpu={_HW_DETAILS['gpu_backends']})",
+        f"Loading FunASR model {model_name} from {local_model_dir} (requested={device}, "
+        f"runtime={runtime_device}, source={MODEL_SOURCE}, npu={_HW_DETAILS['npu_backends']}, "
+        f"gpu={_HW_DETAILS['gpu_backends']})",
     )
-    model = AutoModel(model=model_name, device=runtime_device, disable_update=True)
+    hub = "ms" if MODEL_SOURCE == "modelscope" else "hf"
+    model = AutoModel(model=local_model_dir, device=runtime_device, disable_update=True, hub=hub)
     _ASR_CACHE[cache_key] = model
     return model
+
+
+def worker_PreloadModels(device: str | None = None) -> dict[str, str]:
+    """Preload FunASR and TTS models into default model directory on worker startup."""
+    target_device = device or _ACTIVE_DEVICE
+    status = {"asr": "skipped", "tts": "skipped"}
+
+    try:
+        worker_getAsrModel(DEFAULT_ASR_MODEL, target_device)
+        status["asr"] = "ready"
+        worker_log("INFO", f"ASR model ready: {DEFAULT_ASR_MODEL} (source={MODEL_SOURCE})")
+    except Exception as exc:
+        status["asr"] = f"error: {exc}"
+        worker_log("ERROR", f"Failed to preload ASR model '{DEFAULT_ASR_MODEL}': {exc}")
+
+    try:
+        tts_path = worker_EnsureTtsModel(
+            voice=DEFAULT_VOICE,
+            model_path=DEFAULT_TTS_MODEL_PATH,
+            model_source=MODEL_SOURCE,
+            models_dir=DEFAULT_MODELS_DIR,
+            model_repo=DEFAULT_TTS_MODEL_REPO,
+        )
+        status["tts"] = "ready"
+        worker_log("INFO", f"TTS model ready: {tts_path}")
+    except Exception as exc:
+        status["tts"] = f"error: {exc}"
+        worker_log("WARN", f"TTS model not ready on startup for voice '{DEFAULT_VOICE}': {exc}")
+
+    return status
 
 
 def worker_TranscribeWav(wav_bytes: bytes, language: str, model_name: str, preferred_hw: str) -> dict:
@@ -157,28 +312,13 @@ def worker_validateVoice(voice: str) -> str:
 def worker_SynthesizePiper(text: str, voice: str, language: str, sample_rate: int) -> tuple[bytes, int, str]:
     """Synthesize speech with local Piper TTS CLI and return WAV bytes."""
     safe_voice = worker_validateVoice(voice)
-    model_path = DEFAULT_TTS_MODEL_PATH
-    if not model_path:
-        models_dir = os.path.realpath(os.path.join(os.path.dirname(__file__), "..", "models"))
-        voice_model_files = {
-            "zh-CN-XiaoxiaoNeural": "zh-CN-XiaoxiaoNeural.onnx",
-            "en-US-JennyNeural": "en-US-JennyNeural.onnx",
-            "ja-JP-NanamiNeural": "ja-JP-NanamiNeural.onnx",
-        }
-        model_file = voice_model_files.get(safe_voice)
-        if not model_file:
-            raise ValueError(f"Unsupported voice '{safe_voice}'")
-        candidate = os.path.realpath(os.path.join(models_dir, model_file))
-        if os.path.commonpath([models_dir, candidate]) != models_dir:
-            raise ValueError(f"Invalid voice model path for voice '{safe_voice}'")
-        if os.path.exists(candidate):
-            model_path = candidate
-
-    if not model_path or not os.path.exists(model_path):
-        raise FileNotFoundError(
-            f"Piper voice model not found for voice '{safe_voice}' (lang={language}). "
-            f"Set tts.modelPath in config.json or place {safe_voice}.onnx in pkg/ai_worker/models/."
-        )
+    model_path = worker_EnsureTtsModel(
+        voice=safe_voice,
+        model_path=DEFAULT_TTS_MODEL_PATH,
+        model_source=MODEL_SOURCE,
+        models_dir=DEFAULT_MODELS_DIR,
+        model_repo=DEFAULT_TTS_MODEL_REPO,
+    )
 
     piper_exec = shutil.which(PIPER_BIN) or PIPER_BIN
     with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
@@ -326,9 +466,12 @@ def worker_Main() -> None:
     worker_log(
         "INFO",
         f"Starting lzvoxd AI worker on http://{WORKER_HOST}:{WORKER_PORT} "
-        f"(devices={_ACTIVE_DEVICES}, available={_AVAILABLE_DEVICES}, voice={DEFAULT_VOICE})",
+        f"(devices={_ACTIVE_DEVICES}, available={_AVAILABLE_DEVICES}, voice={DEFAULT_VOICE}, "
+        f"model_source={MODEL_SOURCE}, models_dir={DEFAULT_MODELS_DIR})",
     )
     server = ThreadingHTTPServer((WORKER_HOST, WORKER_PORT), WorkerHandler)
+    preload_thread = threading.Thread(target=worker_PreloadModels, name="lzvoxd-model-preload", daemon=True)
+    preload_thread.start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:

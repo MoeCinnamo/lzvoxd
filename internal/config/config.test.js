@@ -14,6 +14,7 @@ test("config_Load loads config.example.json and applies CLI overrides", () => {
   assert.equal(fromFile.aiWorkerUrl, "http://127.0.0.1:8001");
   assert.equal(fromFile.ttsVoice, "xiao_ya");
   assert.equal(fromFile.hardwareMode, "all");
+  assert.equal(fromFile.modelSource, "modelscope");
 
   const overridden = config_Load([
     "--config", "config.example.json",
@@ -41,4 +42,6 @@ test("config_Validate accepts multi-device hardwareMode and rejects invalid valu
   assert.throws(() => config_Validate({ ...base, asrLanguage: "fr" }), /Invalid asr\.language/);
   assert.throws(() => config_Validate({ ...base, ttsLanguage: "de" }), /Invalid tts\.language/);
   assert.throws(() => config_Validate({ ...base, protocolVersion: 9 }), /Invalid protocolVersion/);
+  assert.doesNotThrow(() => config_Validate({ ...base, modelSource: "huggingface" }));
+  assert.throws(() => config_Validate({ ...base, modelSource: "invalid-source" }), /Invalid modelSource/);
 });

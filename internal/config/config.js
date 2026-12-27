@@ -7,6 +7,7 @@ export const CONFIG_DEFAULT_PORT = 8000;
 export const CONFIG_DEFAULT_VOICE = "xiao_ya";
 export const CONFIG_SUPPORTED_LANGUAGES = ["auto", "zh", "en", "ja"];
 export const CONFIG_SUPPORTED_HARDWARE = ["auto", "npu", "gpu", "cpu"];
+export const CONFIG_SUPPORTED_MODEL_SOURCES = ["modelscope", "huggingface"];
 
 /**
  * Parses supported CLI arguments (--config, --host, --port, --hardware, --voice, --lang, --worker-url, --help).
@@ -125,6 +126,7 @@ export function config_Load(argv = [], cwd = config_ResolveExecDir()) {
     protocolVersion: config_toInt(jsonCfg.protocolVersion, 1),
     timezoneOffset: config_toInt(jsonCfg.timezoneOffset, 480),
     hardwareMode: String(flags.hardware ?? jsonCfg.hardwareMode ?? "auto").toLowerCase(),
+    modelSource: String(jsonCfg.modelSource ?? "modelscope").trim().toLowerCase() || "modelscope",
     aiWorkerAutoStart: jsonCfg.aiWorkerAutoStart !== false,
     pythonBin: String(jsonCfg.pythonBin ?? ""),
     aiWorkerUrl,
@@ -136,6 +138,7 @@ export function config_Load(argv = [], cwd = config_ResolveExecDir()) {
     ttsLanguage: String(flags["tts-lang"] ?? tts.language ?? "zh").toLowerCase(),
     ttsSampleRate: config_toInt(tts.sampleRate, 24000),
     ttsModelPath: String(tts.modelPath ?? ""),
+    ttsModelRepo: String(tts.modelRepo ?? ""),
     piperBin: String(tts.piperBin ?? "piper"),
     llmBaseUrl: String(flags["llm-base-url"] ?? llm.baseUrl ?? "https://api.openai.com/v1").replace(/\/+$/, ""),
     llmApiKey: String(flags["llm-api-key"] ?? llm.apiKey ?? ""),
@@ -184,5 +187,10 @@ export function config_Validate(config) {
   }
   if (![1, 2, 3].includes(config.protocolVersion)) {
     throw new Error(`Invalid protocolVersion "${config.protocolVersion}". Expected 1, 2, or 3`);
+  }
+  if (!CONFIG_SUPPORTED_MODEL_SOURCES.includes(config.modelSource)) {
+    throw new Error(
+      `Invalid modelSource "${config.modelSource}". Expected one of: ${CONFIG_SUPPORTED_MODEL_SOURCES.join(", ")}`
+    );
   }
 }
