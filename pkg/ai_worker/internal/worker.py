@@ -371,15 +371,19 @@ def worker_SynthesizePiper(text: str, voice: str, language: str, sample_rate: in
         out_path = tmp.name
 
     try:
+        piper_env = os.environ.copy()
+        piper_env["PYTHONUTF8"] = "1"
+        piper_env["PYTHONIOENCODING"] = "utf-8"
         proc = subprocess.run(
             [piper_exec, "--model", model_path, "--output_file", out_path],
             input=text.encode("utf-8"),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
+            env=piper_env,
             check=False,
         )
         if proc.returncode != 0:
-            raise RuntimeError(f"Piper failed ({proc.returncode}): {proc.stderr.decode('utf-8', 'ignore')[:240]}")
+            raise RuntimeError(f"Piper failed ({proc.returncode}): {proc.stderr.decode('utf-8', 'ignore')[-400:]}")
         with open(out_path, "rb") as fh:
             return fh.read(), sample_rate, safe_voice
     finally:
