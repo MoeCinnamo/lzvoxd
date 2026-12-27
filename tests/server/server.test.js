@@ -6,7 +6,7 @@ import WebSocket from "ws";
 import { app_Run } from "../../internal/app/app.js";
 import { config_Load } from "../../internal/config/config.js";
 
-test("black-box: app_Run serves HTTP OTA, health, activate, managed AI worker, and WS hello", async () => {
+test("black-box: app_Run serves OTA, health, activate, and negotiates WS audio frame duration", async () => {
   const port = 18000 + Math.floor(Math.random() * 1000);
   const workerPort = 19000 + Math.floor(Math.random() * 900);
   const config = config_Load([
@@ -48,26 +48,71 @@ test("black-box: app_Run serves HTTP OTA, health, activate, managed AI worker, a
       },
     });
 
-    const helloReply = await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error("Timed out waiting for hello reply")), 4000);
-      ws.on("open", () => {
-        ws.send(JSON.stringify({
-          type: "hello",
-          version: 1,
-          transport: "websocket",
-          audio_params: { format: "opus", sample_rate: 16000, channels: 1, frame_duration: 60 },
-        }));
-      });
-      ws.on("message", (data) => {
+    await new Promise((resolve, reject) => {
+      let timer;
+      const cleanup = () => {
         clearTimeout(timer);
-        resolve(JSON.parse(data.toString("utf8")));
-      });
-      ws.on("error", reject);
+        ws.off("open", onOpen);
+        ws.off("error", onError);
+      };
+      const onOpen = () => {
+        cleanup();
+        resolve();
+      };
+      const onError = (err) => {
+        cleanup();
+        reject(err);
+      };
+      timer = setTimeout(() => {
+        cleanup();
+        reject(new Error("Timed out waiting for WebSocket open"));
+      }, 4000);
+      ws.once("open", onOpen);
+      ws.once("error", onError);
     });
 
-    assert.equal(helloReply.type, "hello");
-    assert.equal(helloReply.transport, "websocket");
-    assert.ok(helloReply.session_id);
+    for (const [requestedFrameDuration, expectedFrameDuration] of [[20, 20], [60, 60], [999, 60]]) {
+      const helloReplyPromise = new Promise((resolve, reject) => {
+        let timer;
+        const cleanup = () => {
+          clearTimeout(timer);
+          ws.off("message", onMessage);
+          ws.off("error", onError);
+        };
+        const onMessage = (data) => {
+          cleanup();
+          resolve(JSON.parse(data.toString("utf8")));
+        };
+        const onError = (err) => {
+          cleanup();
+          reject(err);
+        };
+        timer = setTimeout(() => {
+          cleanup();
+          reject(new Error("Timed out waiting for hello reply"));
+        }, 4000);
+        ws.once("message", onMessage);
+        ws.once("error", onError);
+      });
+      ws.send(JSON.stringify({
+        type: "hello",
+        version: 1,
+        transport: "websocket",
+        audio_params: {
+          format: "opus",
+          sample_rate: 16000,
+          channels: 1,
+          frame_duration: requestedFrameDuration,
+        },
+      }));
+      const helloReply = await helloReplyPromise;
+
+      assert.equal(helloReply.type, "hello");
+      assert.equal(helloReply.transport, "websocket");
+      assert.ok(helloReply.session_id);
+      assert.equal(helloReply.audio_params.frame_duration, expectedFrameDuration);
+    }
+
     ws.close();
   } finally {
     await app.close();
