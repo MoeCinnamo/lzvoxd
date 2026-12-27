@@ -1,0 +1,75 @@
+# lzvoxd（智声）
+
+轻量级、单设备 Node.js 后端，兼容 [xiaozhi-esp32](https://github.com/78/xiaozhi-esp32) 协议（`HTTP OTA`、`WebSocket v1/v2/v3` 及双版本 `MCP`）。
+
+语言：[English](README.md) | [简体中文](README_zh-CN.md) | [繁體中文](README_zh-TW.md) | [日本語](README_ja-JP.md)
+
+文档：
+- 架构与目录结构：[docs/zh-CN/architecture.md](docs/zh-CN/architecture.md)
+
+## 核心特性
+
+- **协议兼容**：`POST /xiaozhi/ota/`、`POST /xiaozhi/ota/activate`、WebSocket JSON 控制消息与二进制音频（`v1` 裸 Opus、`v2` 时间戳头、`v3` 轻量头）、双版本 MCP（`2026-07-28` / `2024-11-05`）。
+- **本机语音（中文 / 英语 / 日语）**：
+  - 语音识别（ASR）：**FunASR**（本机 Python Worker）
+  - 语音合成（TTS）：**Piper TTS**（默认语音：**Xiao Ya**，支持用户自定义选择）
+- **OpenAI 兼容大模型接口**：流式调用 `/v1/chat/completions`，通过 `LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL` 配置。
+- **硬件智能降级**：按 `NPU (OpenVINO) -> GPU -> CPU` 顺序自动选择，也支持用户指定（`HARDWARE_MODE=auto|npu|gpu|cpu`）。
+- **兼容 Alpine Linux 与 musl libc**：纯 Node.js ESM，保留 Go 风格目录结构与 `pkg_Func` 命名规范。
+
+## 快速开始
+
+### 环境要求
+- Node.js 20+（已在 Node.js `v26.13.0` 验证）
+- `ffmpeg`（用于 Opus 与 PCM 转换）
+- Python 3.10+（用于本机 FunASR / Piper / OpenVINO Worker）
+- Windows 下需使用 **MSYS2** 运行 `scripts/build.sh` 与 `scripts/test.sh`
+
+### 1. 配置
+复制 `config.example.json` 为 `config.json` 并填写 OpenAI 兼容接口信息：
+
+```sh
+cp config.example.json config.json
+```
+
+常用配置项（`config.json`）：
+- `host` / `port`：HTTP OTA 与 WebSocket 监听地址（默认 `0.0.0.0:8000`）
+- `authToken`：WebSocket 鉴权 Bearer Token（可选）
+- `llm.baseUrl`：大模型接口地址（如 `https://api.openai.com/v1` 或本地 Ollama/vLLM）
+- `llm.apiKey`：大模型 API Key
+- `llm.model`：模型名称
+- `hardwareMode`：`auto`（默认）、`npu`、`gpu`、`cpu`
+- `aiWorkerUrl`：本机 AI Worker 地址（默认 `http://127.0.0.1:8001`）
+- `asr.language`：`auto`、`zh`、`en`、`ja`
+- `tts.voice`：默认 `xiao_ya`
+- `tts.language`：`zh`、`en`、`ja`
+
+### 2. 编译检查与测试
+
+```sh
+bash scripts/build.sh
+bash scripts/test.sh
+```
+
+### 3. 启动服务端
+
+```sh
+node cmd/server/main.js
+```
+
+也支持命令行参数覆盖 `config.json`：
+
+```sh
+node cmd/server/main.js --host 127.0.0.1 --port 8000 --hardware auto --voice xiao_ya --lang zh
+```
+
+### 4. 启动本机 AI Worker（FunASR + Piper TTS + OpenVINO）
+
+```sh
+python -m pip install -r scripts/ai_worker/requirements.txt
+python scripts/ai_worker/worker.py
+```
+
+## 使用 Xiaozhi-ai.exe 测试
+
+将客户端的 OTA 地址指向 `http://127.0.0.1:8000/xiaozhi/ota/`（或直接将 WebSocket 地址指向 `ws://127.0.0.1:8000/xiaozhi/v1/`）。
