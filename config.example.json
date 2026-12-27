@@ -5,7 +5,11 @@
   },
   "user": {
     "host": "0.0.0.0",
-    "port": 27320
+    "port": 27320,
+    "cors": {
+      "allowAll": false,
+      "allowOrigins": []
+    }
   },
   "wsPath": "/xiaozhi/v1/",
   "wsPublicUrl": "",

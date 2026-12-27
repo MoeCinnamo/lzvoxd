@@ -524,6 +524,45 @@ export async function user_SetupAdminInteractive(options = {}) {
 }
 
 /**
+ * Computes CORS response headers for a request by echoing the request Origin when allowed.
+ * Never emits wildcard '*' so credentialed requests ('credentials: "include"') work safely.
+ * @param {import("node:http").IncomingMessage} req - HTTP request.
+ * @param {boolean} allowAll - Whether any Origin should be echoed.
+ * @param {Set<string>} allowOriginSet - Normalized allowed origins when allowAll is false.
+ * @returns {Record<string, string>} CORS headers to include in the response.
+ */
+function user_getCorsHeaders(req, allowAll, allowOriginSet) {
+  const rawOrigin = req.headers.origin;
+  if (typeof rawOrigin !== "string" || !rawOrigin.trim()) return {};
+  const origin = rawOrigin.trim();
+  const normalized = origin.replace(/\/+$/, "");
+  if (!allowAll && !allowOriginSet.has(normalized)) return {};
+  return {
+    "Access-Control-Allow-Origin": origin,
+    "Access-Control-Allow-Credentials": "true",
+    Vary: "Origin",
+  };
+}
+
+/**
+ * Determines whether a request originates from a different host than the target server.
+ * Ports are ignored because cookies are scoped by host/site rather than port.
+ * @param {import("node:http").IncomingMessage} req - HTTP request.
+ * @returns {boolean} True when Origin hostname differs from Host hostname.
+ */
+function user_isCrossSiteOrigin(req) {
+  const rawOrigin = req.headers.origin;
+  if (typeof rawOrigin !== "string" || !rawOrigin.trim()) return false;
+  try {
+    const originHost = new URL(rawOrigin.trim()).hostname.toLowerCase();
+    const requestHost = new URL(`http://${req.headers.host || "localhost"}`).hostname.toLowerCase();
+    return Boolean(originHost && requestHost && originHost !== requestHost);
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Writes a JSON HTTP response.
  * @param {import("node:http").ServerResponse} res - HTTP response.
  * @param {number} statusCode - HTTP status code.
@@ -592,6 +631,14 @@ export function user_CreateHandler(config, options = {}) {
   const usersFilePath = options.usersFilePath || path.join(dataDir, USER_USERS_FILENAME);
   const agentsFilePath = options.agentsFilePath || path.join(dataDir, USER_AGENTS_FILENAME);
   const startupProbeToken = options.startupProbeToken || "";
+  const corsAllowAll = config?.userCorsAllowAll === true;
+  const corsAllowOrigins = new Set(
+    Array.isArray(config?.userCorsAllowOrigins)
+      ? config.userCorsAllowOrigins
+          .filter((origin) => typeof origin === "string" && origin.trim().length > 0)
+          .map((origin) => origin.trim().replace(/\/+$/, ""))
+      : []
+  );
 
   async function handleRequest(req, res) {
     const reqUrl = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
@@ -609,18 +656,41 @@ export function user_CreateHandler(config, options = {}) {
       return;
     }
 
+    const corsHeaders = user_getCorsHeaders(req, corsAllowAll, corsAllowOrigins);
+    const sendJson = (statusCode, payload, extraHeaders = {}) =>
+      user_sendJson(res, statusCode, payload, { ...corsHeaders, ...extraHeaders });
+
+    if (req.method === "OPTIONS") {
+      if (Object.keys(corsHeaders).length > 0) {
+        const requestHeaders = req.headers["access-control-request-headers"];
+        res.writeHead(204, {
+          ...corsHeaders,
+          "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+          "Access-Control-Allow-Headers":
+            typeof requestHeaders === "string" && requestHeaders.trim()
+              ? requestHeaders
+              : "Content-Type",
+          "Access-Control-Max-Age": "600",
+        });
+      } else {
+        res.writeHead(204);
+      }
+      res.end();
+      return;
+    }
+
     if (pathname === "/api") {
       if (req.method !== "GET") {
-        user_sendJson(res, 405, { code: 405, message: "Method not allowed" });
+        sendJson(405, { code: 405, message: "Method not allowed" });
         return;
       }
-      user_sendJson(res, 200, { code: 200, message: "OK" });
+      sendJson(200, { code: 200, message: "OK" });
       return;
     }
 
     if (pathname === "/api/login") {
       if (req.method !== "POST") {
-        user_sendJson(res, 405, { code: 405, message: "Method not allowed" });
+        sendJson(405, { code: 405, message: "Method not allowed" });
         return;
       }
 
@@ -629,7 +699,7 @@ export function user_CreateHandler(config, options = {}) {
         body = await user_readJsonBody(req);
       } catch (err) {
         logger_Warn("Rejected invalid /api/login request body", err);
-        user_sendJson(res, 400, { code: 400, message: "Invalid request body" });
+        sendJson(400, { code: 400, message: "Invalid request body" });
         return;
       }
 
@@ -638,7 +708,7 @@ export function user_CreateHandler(config, options = {}) {
       const remember = body.remember === true;
 
       if (!username || !passwordHash) {
-        user_sendJson(res, 400, { code: 400, message: "username and passwordHash are required" });
+        sendJson(400, { code: 400, message: "username and passwordHash are required" });
         return;
       }
 
@@ -646,7 +716,7 @@ export function user_CreateHandler(config, options = {}) {
       const userRecord = users.find((entry) => entry.username === username);
       if (!userRecord) {
         logger_Warn(`Failed login attempt for unknown user: ${username}`);
-        user_sendJson(res, 401, { code: 401, message: "Invalid username or password" });
+        sendJson(401, { code: 401, message: "Invalid username or password" });
         return;
       }
 
@@ -659,7 +729,7 @@ export function user_CreateHandler(config, options = {}) {
 
       if (!matched) {
         logger_Warn(`Failed login attempt for user: ${username}`);
-        user_sendJson(res, 401, { code: 401, message: "Invalid username or password" });
+        sendJson(401, { code: 401, message: "Invalid username or password" });
         return;
       }
 
@@ -668,10 +738,10 @@ export function user_CreateHandler(config, options = {}) {
         remember,
         Number.isInteger(userRecord.id) ? userRecord.id : null
       );
-      const cookie = `${USER_SESSION_COOKIE_NAME}=${session.sessionId}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${session.ttlSeconds}`;
+      const sameSiteAttrs = user_isCrossSiteOrigin(req) ? "SameSite=None; Secure" : "SameSite=Lax";
+      const cookie = `${USER_SESSION_COOKIE_NAME}=${session.sessionId}; HttpOnly; ${sameSiteAttrs}; Path=/; Max-Age=${session.ttlSeconds}`;
       logger_Info(`User logged in: ${username} (remember=${remember}, ttl=${session.ttlSeconds}s)`);
-      user_sendJson(
-        res,
+      sendJson(
         200,
         {
           code: 200,
@@ -688,27 +758,27 @@ export function user_CreateHandler(config, options = {}) {
 
     if (pathname === "/api/agents/list") {
       if (req.method !== "GET") {
-        user_sendJson(res, 405, { code: 405, message: "Method not allowed" });
+        sendJson(405, { code: 405, message: "Method not allowed" });
         return;
       }
       const session = user_VerifyRequestSession(req, sessionStore);
       if (!session || !Number.isInteger(session.userId)) {
-        user_sendJson(res, 401, { code: 401, message: "Unauthorized" });
+        sendJson(401, { code: 401, message: "Unauthorized" });
         return;
       }
       const agents = user_LoadAgents(agentsFilePath).filter((a) => a.userId === session.userId);
-      user_sendJson(res, 200, { code: 200, agents, message: "OK" });
+      sendJson(200, { code: 200, agents, message: "OK" });
       return;
     }
 
     if (pathname === "/api/agents/add") {
       if (req.method !== "POST") {
-        user_sendJson(res, 405, { code: 405, message: "Method not allowed" });
+        sendJson(405, { code: 405, message: "Method not allowed" });
         return;
       }
       const session = user_VerifyRequestSession(req, sessionStore);
       if (!session || !Number.isInteger(session.userId)) {
-        user_sendJson(res, 401, { code: 401, message: "Unauthorized" });
+        sendJson(401, { code: 401, message: "Unauthorized" });
         return;
       }
       let body;
@@ -716,12 +786,12 @@ export function user_CreateHandler(config, options = {}) {
         body = await user_readJsonBody(req);
       } catch (err) {
         logger_Warn("Rejected invalid /api/agents/add request body", err);
-        user_sendJson(res, 400, { code: 400, message: "Invalid request body" });
+        sendJson(400, { code: 400, message: "Invalid request body" });
         return;
       }
       const name = typeof body.name === "string" ? body.name.trim() : "";
       if (!name) {
-        user_sendJson(res, 400, { code: 400, message: "name is required" });
+        sendJson(400, { code: 400, message: "name is required" });
         return;
       }
       const agents = user_LoadAgents(agentsFilePath);
@@ -729,18 +799,18 @@ export function user_CreateHandler(config, options = {}) {
       agents.push({ id: nextId, name, userId: session.userId });
       user_saveAgents(agentsFilePath, agents);
       logger_Info(`Agent added: id=${nextId}, name=${name}, userId=${session.userId}`);
-      user_sendJson(res, 201, { code: 201, message: "OK" });
+      sendJson(201, { code: 201, message: "OK" });
       return;
     }
 
     if (pathname === "/api/agents/delete") {
       if (req.method !== "DELETE") {
-        user_sendJson(res, 405, { code: 405, message: "Method not allowed" });
+        sendJson(405, { code: 405, message: "Method not allowed" });
         return;
       }
       const session = user_VerifyRequestSession(req, sessionStore);
       if (!session || !Number.isInteger(session.userId)) {
-        user_sendJson(res, 401, { code: 401, message: "Unauthorized" });
+        sendJson(401, { code: 401, message: "Unauthorized" });
         return;
       }
       let rawId = reqUrl.searchParams.get("id");
@@ -750,29 +820,29 @@ export function user_CreateHandler(config, options = {}) {
           if (body.id !== undefined) rawId = String(body.id);
         } catch (err) {
           logger_Warn("Rejected invalid /api/agents/delete request body", err);
-          user_sendJson(res, 400, { code: 400, message: "Invalid request body" });
+          sendJson(400, { code: 400, message: "Invalid request body" });
           return;
         }
       }
       if (rawId === null || !/^\d+$/.test(rawId)) {
-        user_sendJson(res, 400, { code: 400, message: "Valid id is required" });
+        sendJson(400, { code: 400, message: "Valid id is required" });
         return;
       }
       const targetId = Number.parseInt(rawId, 10);
       const agents = user_LoadAgents(agentsFilePath);
       const idx = agents.findIndex((a) => a.id === targetId && a.userId === session.userId);
       if (idx === -1) {
-        user_sendJson(res, 404, { code: 404, message: "Agent not found" });
+        sendJson(404, { code: 404, message: "Agent not found" });
         return;
       }
       const [removed] = agents.splice(idx, 1);
       user_saveAgents(agentsFilePath, agents);
       logger_Info(`Agent deleted: id=${removed.id}, name=${removed.name}, userId=${session.userId}`);
-      user_sendJson(res, 200, { code: 200, message: "OK" });
+      sendJson(200, { code: 200, message: "OK" });
       return;
     }
 
-    user_sendJson(res, 404, { code: 404, message: "Not found" });
+    sendJson(404, { code: 404, message: "Not found" });
   }
 
   return { handleRequest, sessionStore };

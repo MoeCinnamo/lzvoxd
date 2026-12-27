@@ -382,3 +382,138 @@ test("user_CreateHandler supports authenticated agent list, add, and delete scop
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });
+
+test("user_CreateHandler echoes Origin for CORS preflight and responses based on allowAll and allowOrigins", async () => {
+  async function withUserServer(config, fn) {
+    const { handleRequest } = user_CreateHandler(config);
+    const server = http.createServer((req, res) => {
+      handleRequest(req, res).catch((err) => {
+        res.writeHead(500);
+        res.end(String(err));
+      });
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const baseUrl = `http://127.0.0.1:${server.address().port}`;
+    try {
+      await fn(baseUrl);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  }
+
+  // allowAll: true echoes any Origin and never returns '*'
+  await withUserServer(
+    { userCorsAllowAll: true, userCorsAllowOrigins: [] },
+    async (baseUrl) => {
+      const origin = "http://127.0.0.1:34524";
+      const preflight = await fetch(`${baseUrl}/api/login`, {
+        method: "OPTIONS",
+        headers: {
+          Origin: origin,
+          "Access-Control-Request-Method": "POST",
+          "Access-Control-Request-Headers": "content-type",
+        },
+      });
+      assert.equal(preflight.status, 204);
+      assert.equal(preflight.headers.get("access-control-allow-origin"), origin);
+      assert.equal(preflight.headers.get("access-control-allow-credentials"), "true");
+      assert.equal(preflight.headers.get("access-control-allow-headers"), "content-type");
+      assert.equal(preflight.headers.get("vary"), "Origin");
+      assert.ok(preflight.headers.get("access-control-allow-methods")?.includes("POST"));
+
+      const getRes = await fetch(`${baseUrl}/api`, { headers: { Origin: origin } });
+      assert.equal(getRes.status, 200);
+      assert.equal(getRes.headers.get("access-control-allow-origin"), origin);
+      assert.equal(getRes.headers.get("access-control-allow-credentials"), "true");
+      assert.equal(getRes.headers.get("vary"), "Origin");
+    }
+  );
+
+  // allowAll: false echoes only allowlisted Origins
+  await withUserServer(
+    { userCorsAllowAll: false, userCorsAllowOrigins: ["http://127.0.0.1:34524"] },
+    async (baseUrl) => {
+      const allowedOrigin = "http://127.0.0.1:34524";
+      const blockedOrigin = "http://evil.example.com";
+
+      const allowedPreflight = await fetch(`${baseUrl}/api/login`, {
+        method: "OPTIONS",
+        headers: { Origin: allowedOrigin },
+      });
+      assert.equal(allowedPreflight.status, 204);
+      assert.equal(allowedPreflight.headers.get("access-control-allow-origin"), allowedOrigin);
+      assert.equal(allowedPreflight.headers.get("access-control-allow-credentials"), "true");
+
+      const blockedPreflight = await fetch(`${baseUrl}/api/login`, {
+        method: "OPTIONS",
+        headers: { Origin: blockedOrigin },
+      });
+      assert.equal(blockedPreflight.status, 204);
+      assert.equal(blockedPreflight.headers.get("access-control-allow-origin"), null);
+      assert.equal(blockedPreflight.headers.get("access-control-allow-credentials"), null);
+
+      const blockedGet = await fetch(`${baseUrl}/api`, { headers: { Origin: blockedOrigin } });
+      assert.equal(blockedGet.status, 200);
+      assert.equal(blockedGet.headers.get("access-control-allow-origin"), null);
+      assert.equal(blockedGet.headers.get("access-control-allow-credentials"), null);
+    }
+  );
+});
+
+test("user_CreateHandler sets SameSite=None; Secure for cross-site login and SameSite=Lax for same-site login", async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "lzvoxd-cookie-samesite-"));
+  const dataDir = path.join(tempDir, "data");
+  fs.mkdirSync(dataDir, { recursive: true });
+  const clientHash = user_ClientHashPassword("secret");
+  const storedHash = await user_HashPassword(clientHash);
+  fs.writeFileSync(
+    path.join(dataDir, "users.json"),
+    JSON.stringify([{ id: 0, username: "admin", passwordHash: storedHash, groups: [0] }])
+  );
+
+  const { handleRequest } = user_CreateHandler({
+    dataDir,
+    userCorsAllowAll: true,
+    userCorsAllowOrigins: [],
+  });
+  const server = http.createServer((req, res) => {
+    handleRequest(req, res).catch((err) => {
+      res.writeHead(500);
+      res.end(String(err));
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const port = server.address().port;
+
+  try {
+    // Same-site (127.0.0.1 -> 127.0.0.1)
+    const sameSiteRes = await fetch(`http://127.0.0.1:${port}/api/login`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "http://127.0.0.1:34524",
+      },
+      body: JSON.stringify({ username: "admin", passwordHash: clientHash }),
+    });
+    assert.equal(sameSiteRes.status, 200);
+    const sameSiteCookie = sameSiteRes.headers.get("set-cookie") || "";
+    assert.ok(sameSiteCookie.includes("SameSite=Lax"));
+    assert.ok(!sameSiteCookie.includes("SameSite=None"));
+
+    // Cross-site (localhost -> 127.0.0.1)
+    const crossSiteRes = await fetch(`http://127.0.0.1:${port}/api/login`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "http://localhost:34524",
+      },
+      body: JSON.stringify({ username: "admin", passwordHash: clientHash }),
+    });
+    assert.equal(crossSiteRes.status, 200);
+    const crossSiteCookie = crossSiteRes.headers.get("set-cookie") || "";
+    assert.ok(crossSiteCookie.includes("SameSite=None; Secure"));
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
