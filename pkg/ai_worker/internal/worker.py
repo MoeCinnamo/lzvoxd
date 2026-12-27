@@ -62,22 +62,11 @@ _SUPPORTED_MODEL_SOURCES = {
     "huggingface": "huggingface",
     "hf": "huggingface",
 }
-_VOICE_MODEL_FILES = {
-    "xiao_ya": "zh_CN-huayan-medium.onnx",
-    "zh_CN-huayan-medium": "zh_CN-huayan-medium.onnx",
-    "zh-CN-XiaoxiaoNeural": "zh-CN-XiaoxiaoNeural.onnx",
-    "en-US-JennyNeural": "en-US-JennyNeural.onnx",
-    "ja-JP-NanamiNeural": "ja-JP-NanamiNeural.onnx",
-}
-_VOICE_MODEL_REPOS = {
-    "xiao_ya": "Trelis/piper-zh-cn-huayan-medium",
-    "zh_CN-huayan-medium": "Trelis/piper-zh-cn-huayan-medium",
-}
 WORKER_HOST = "127.0.0.1"
 WORKER_PORT = 8001
 HARDWARE_MODE = "auto"
 MODEL_SOURCE = DEFAULT_MODEL_SOURCE
-DEFAULT_VOICE = "xiao_ya"
+DEFAULT_VOICE = "zh_CN-huayan-medium"
 DEFAULT_TTS_MODEL_PATH = ""
 DEFAULT_TTS_MODEL_REPO = ""
 PIPER_BIN = "piper"
@@ -217,14 +206,14 @@ def worker_EnsureTtsModel(
 
     base_dir = os.path.realpath(models_dir or TTS_MODELS_DIR)
     os.makedirs(base_dir, exist_ok=True)
-    model_file = _VOICE_MODEL_FILES.get(safe_voice, f"{safe_voice}.onnx")
+    model_file = f"{safe_voice}.onnx"
     candidate = os.path.realpath(os.path.join(base_dir, model_file))
     if os.path.commonpath([base_dir, candidate]) != base_dir:
         raise ValueError(f"Invalid voice model path for voice '{safe_voice}'")
     if os.path.exists(candidate):
         return candidate
 
-    repo = str(model_repo or DEFAULT_TTS_MODEL_REPO or _VOICE_MODEL_REPOS.get(safe_voice, "")).strip()
+    repo = str(model_repo or DEFAULT_TTS_MODEL_REPO).strip()
     if repo:
         source = worker_NormalizeModelSource(model_source if model_source is not None else MODEL_SOURCE)
         target_dir = os.path.realpath(os.path.join(base_dir, "tts", _worker_safeModelSubdir(safe_voice)))
@@ -245,8 +234,6 @@ def worker_EnsureTtsModel(
                 if fname.endswith(".onnx"):
                     return os.path.join(root, fname)
 
-    if safe_voice not in _VOICE_MODEL_FILES and not explicit_path:
-        raise ValueError(f"Unsupported voice '{safe_voice}'")
     raise FileNotFoundError(
         f"Piper voice model not found for voice '{safe_voice}'. "
         f"Set tts.modelPath or tts.modelRepo in config.json, or place {model_file} in {base_dir}."
