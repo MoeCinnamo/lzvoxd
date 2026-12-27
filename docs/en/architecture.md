@@ -4,40 +4,51 @@
 
 ```text
 xiaozhi-server-node/
-├── AGENTS.md                 # Frozen engineering rules (English)
-├── DECISIONS.md              # Architecture decision records
-├── README.md                 # English README
-├── README_zh-CN.md           # Simplified Chinese README
-├── README_zh-TW.md           # Traditional Chinese README
-├── README_ja-JP.md           # Japanese README
-├── package.json              # Node.js ESM manifest (minimal dependencies)
-├── config.example.json       # Unified configuration template (copy to config.json)
+├── .github/
+│   └── workflows/
+│       ├── ci.yml                # Ubuntu build/test/coverage + node:26-alpine musl check
+│       └── release.yml           # Tag (v*) verification and GitHub Release packaging
+├── AGENTS.md                     # Frozen engineering rules (English)
+├── DECISIONS.md                  # Architecture decision records
+├── SECURITY.md                   # Security policy
+├── README.md                     # English README
+├── README_zh-CN.md               # Simplified Chinese README
+├── README_zh-TW.md               # Traditional Chinese README
+├── README_ja-JP.md               # Japanese README
+├── package.json                  # Node.js ESM manifest (Node > 22, only runtime dep: ws)
+├── config.example.json           # Unified configuration template (copy to config.json)
 ├── cmd/
 │   └── server/
-│       └── main.js           # CLI entry point calling app_Run
+│       └── main.js               # CLI entry point loading config and calling app_Run
 ├── internal/
 │   ├── app/
-│   │   └── app.js            # HTTP OTA + WebSocket server lifecycle
+│   │   └── app.js                # HTTP server, WS upgrade/auth, and AI worker lifecycle
 │   ├── asr/
-│   │   └── asr.js            # Local FunASR worker client (zh / en / ja)
+│   │   └── asr.js                # Local FunASR worker client (/asr, zh / en / ja)
 │   ├── audio/
-│   │   └── audio.js          # Opus <-> PCM bridge via ffmpeg
+│   │   ├── audio.js              # ffmpeg Opus <-> PCM bridge + pure-JS Ogg/Opus framing
+│   │   └── audio.test.js         # White-box unit tests
 │   ├── config/
-│   │   └── config.js         # Env / JSON / CLI config loader & validator
+│   │   ├── config.js             # config.json (exec dir) + CLI flag loader & validator
+│   │   └── config.test.js        # White-box unit tests
 │   ├── hardware/
-│   │   └── hardware.js       # NPU (OpenVINO) -> GPU -> CPU selection & fallback
+│   │   ├── hardware.js           # NPU (OpenVINO) -> GPU -> CPU selection & fallback
+│   │   └── hardware.test.js      # White-box unit tests
 │   ├── llm/
-│   │   └── llm.js            # OpenAI-compatible streaming chat client
+│   │   ├── llm.js                # OpenAI-compatible SSE streaming client & sentence splitter
+│   │   └── llm.test.js           # White-box unit tests
 │   ├── logger/
-│   │   └── logger.js         # Standardized [INFO] / [WARN] / [ERROR] logger
+│   │   └── logger.js             # Standardized [INFO] / [WARN] / [ERROR] English logger
 │   ├── protocol/
-│   │   ├── mcp.js            # Dual-version MCP (2026-07-28 / 2024-11-05)
-│   │   ├── ota.js            # HTTP OTA query & activate handlers
-│   │   └── packet.js         # Binary protocol v1 / v2 / v3 framing
+│   │   ├── mcp.js                # Dual-version MCP client (2026-07-28 / 2024-11-05)
+│   │   ├── mcp.test.js           # White-box unit tests
+│   │   ├── ota.js                # HTTP OTA query & auto-activate handlers
+│   │   ├── packet.js             # Binary protocol v1 / v2 / v3 framing
+│   │   └── packet.test.js        # White-box unit tests
 │   ├── session/
-│   │   └── session.js        # Single-device conversation state machine
+│   │   └── session.js            # Single-device conversation state machine
 │   └── tts/
-│       └── tts.js            # Local Piper TTS worker client (default: Xiao Ya)
+│       └── tts.js                # Local Piper TTS worker client (/tts, default: xiao_ya)
 ├── docs/
 │   ├── en/architecture.md
 │   ├── zh-CN/architecture.md
@@ -45,35 +56,118 @@ xiaozhi-server-node/
 │   └── ja-JP/architecture.md
 ├── pkg/
 │   └── ai_worker/
-│       ├── hardware.py       # OpenVINO NPU -> GPU -> CPU probing & fallback
-│       ├── requirements.txt  # Python worker dependencies
-│       └── worker.py         # Managed local HTTP worker (/health, /asr, /tts)
+│       ├── hardware.py           # OpenVINO NPU -> GPU -> CPU probing & fallback
+│       ├── requirements.txt      # Python worker dependencies
+│       └── worker.py             # Managed local HTTP worker (/health, /asr, /tts)
 ├── scripts/
-│   ├── build.sh              # Unified POSIX build/check script (MSYS2 on Windows)
-│   └── test.sh               # Unified POSIX test script (MSYS2 on Windows)
-└── tests/                    # Node.js built-in test runner unit tests
+│   ├── build.sh                  # POSIX syntax/build check & SEA config (MSYS2 on Windows)
+│   └── test.sh                   # POSIX white-box/black-box test runner (MSYS2 on Windows)
+└── tests/
+    ├── config/
+    │   └── config.test.js        # Black-box configuration tests
+    └── server/
+        └── server.test.js        # Black-box HTTP OTA & WebSocket tests
 ```
 
-## 2. Data Flow
+Generated directories (not committed):
+- `build/` — Node.js SEA config and packaging artifacts (`BUILD_SEA=1`).
+- `build_test/` — test outputs and coverage reports (`build_test/coverage/lcov.info` when `COVERAGE=1`).
 
-1. **OTA Discovery**: Device calls `POST /xiaozhi/ota/` → `ota_HandleRequest` returns WebSocket URL, optional token, binary version, and `server_time`.
-2. **WebSocket Handshake**: Device connects to `/xiaozhi/v1/`, sends `hello` → server replies `hello` with `session_id` and `audio_params`.
-3. **Optional MCP Warmup**: Server sends `server/discover` (`2026-07-28`), falling back to legacy `initialize` (`2024-11-05`) on `-32601`, then fetches `tools/list`.
+## 2. Endpoints
+
+### Main Server (`internal/app/app.js`, default `0.0.0.0:8000`)
+
+| Endpoint | Method / Transport | Description |
+| --- | --- | --- |
+| `/health` | `GET` (HTTP) | Returns `status`, `service`, selected `hardware`, `workerOnline`, and `voice`. |
+| `/xiaozhi/ota`, `/xiaozhi/ota/` | `GET` / `POST` (HTTP) | `GET` returns liveness JSON; `POST` returns `websocket` (`url`, `token`, `version`), `server_time`, and `firmware` (omits `mqtt` so devices select WebSocket). |
+| `/xiaozhi/ota/activate` | `POST` (HTTP) | Auto-activates immediately in single-device local mode (`device_id: 1`). |
+| `/xiaozhi/v1/` (configurable via `wsPath`) | WebSocket | Single-device voice & MCP channel. Checks `Authorization: Bearer <authToken>` when `authToken` is configured; a new connection replaces the previous session. |
+
+### Local AI Worker (`pkg/ai_worker/worker.py`, default `127.0.0.1:8001`)
+
+| Endpoint | Method | Description |
+| --- | --- | --- |
+| `/health` | `GET` | Reports `available_devices`, `selected_device`, `fallback`, `default_voice`, and supported `languages` (`zh`, `en`, `ja`). |
+| `/asr` | `POST` | Accepts JSON `{ audio_b64, language, model, hardware_mode }` and returns `{ text, language, device }` using FunASR. |
+| `/tts` | `POST` | Accepts JSON `{ text, voice, language, sample_rate }` and returns `audio/wav` with `X-Sample-Rate` and `X-Voice` headers using Piper TTS CLI. |
+
+## 3. Managed AI Worker Lifecycle
+
+When `aiWorkerAutoStart` is not `false` (`internal/app/app.js`):
+1. Probes `${aiWorkerUrl}/health` (800 ms timeout). If already reachable, reuses the running worker.
+2. Resolves `pkg/ai_worker/worker.py` relative to `config.baseDir` first, then falls back to the repository root.
+3. Spawns `worker.py --config <configPath> --host <workerHost> --port <workerPort>` using `config.pythonBin` if set, otherwise trying `python3` then `python`.
+4. Forwards worker stdout/stderr and polls `/health` for up to 5 seconds.
+5. Sends `SIGTERM` to the managed worker process during graceful shutdown (`SIGINT` / `SIGTERM`).
+
+For Piper TTS, `worker.py` uses `tts.modelPath` when set, otherwise looks for `pkg/ai_worker/models/<voice>.onnx`.
+
+## 4. Data Flow & Binary Framing
+
+1. **OTA Discovery**: Device calls `POST /xiaozhi/ota/` → `ota_HandleRequest` returns WebSocket URL (`wsPublicUrl` if set, else derived from `Host` + `wsPath`), optional token, protocol version, and `server_time`.
+2. **WebSocket Handshake**: Device connects to `wsPath` and sends `hello` (optionally negotiating `version` `1 | 2 | 3`) → server replies `hello` with `session_id` and `audio_params` (`opus`, `audio.outputSampleRate`, 1 channel, `audio.frameDurationMs`).
+3. **Optional MCP Warmup**: If `hello.features.mcp` is truthy, `mcp_Warmup` sends `server/discover` (`2026-07-28`); on JSON-RPC error `-32601` it falls back to `initialize` (`2024-11-05`), then paginates `tools/list` (up to 10 pages).
 4. **Voice Turn**:
-   - Device sends `listen` (`start`) and binary Opus frames (`v1`, `v2`, or `v3`).
-   - On `listen` (`stop`), server decodes Opus to PCM and calls local FunASR (`/asr`).
-   - Server sends `stt` text to the device, streams OpenAI-compatible LLM completion (`/v1/chat/completions`), splits sentences, synthesizes each sentence with local Piper TTS (`/tts`, default voice `xiao_ya`), encodes to Opus frames, and streams `tts` (`start` → `sentence_start` → binary frames → `stop`).
-5. **Abort / Interrupt**: Device sends `abort` → active LLM/TTS turn is cancelled immediately.
+   - On `listen` (`state: "start"`), active output is cancelled and incoming binary Opus frames are buffered (`listen` `state: "detect"` logs wake word events).
+   - Binary framing (`internal/protocol/packet.js`):
+     - `v1`: raw Opus payload.
+     - `v2`: 16-byte header (`uint16` version, `uint16` type, `uint32` reserved, `uint32` timestamp, `uint32` payload size) + payload.
+     - `v3`: 4-byte header (`uint8` type, `uint8` reserved, `uint16` payload size) + payload.
+   - On `listen` (`state: "stop"`), `internal/audio` wraps raw Opus frames into a minimal Ogg/Opus container (CRC32) and decodes to 16 kHz mono WAV via `ffmpeg`, then calls `/asr` (`FunASR`).
+   - Server sends `stt` text, emits `llm` emotion (`happy`) and `tts` (`start`), and streams `POST ${llm.baseUrl}/chat/completions`.
+   - Each completed sentence from `llm_SplitSentences` triggers `tts` (`sentence_start`), calls `/tts` (`Piper TTS`), encodes WAV to raw Opus frames via `ffmpeg` (extracting packets from Ogg), and streams binary frames.
+   - When streaming completes without abort, server sends `tts` (`state: "stop"`).
+5. **Abort / Interrupt**: Receiving `abort` (or a new `listen` `start`) aborts the active `AbortController` and stops TTS output immediately.
 
-## 3. Hardware Fallback Chain
+## 5. Configuration & CLI Overrides
 
-Preferred order when `HARDWARE_MODE=auto`:
+`internal/config/config.js` loads JSON configuration from `config.json` (no environment variable loader) and applies CLI flag overrides:
+- **Base directory (`config_ResolveExecDir`)**:
+  - Packaged standalone executable: `path.dirname(process.execPath)`.
+  - Running via `node` / `node.exe`: `process.cwd()`.
+- **Validation (`config_Validate`)**:
+  - `port`: integer `1..65535`
+  - `hardwareMode`: `auto | npu | gpu | cpu`
+  - `asr.language`: `auto | zh | en | ja`
+  - `tts.language`: `zh | en | ja`
+  - `protocolVersion`: `1 | 2 | 3`
+- **Key `config.json` sections**:
+  - Server: `host`, `port`, `wsPath`, `wsPublicUrl`, `authToken`, `protocolVersion`, `timezoneOffset`
+  - Hardware & worker: `hardwareMode`, `aiWorkerAutoStart`, `pythonBin`, `aiWorkerHost`, `aiWorkerPort`, `aiWorkerUrl`
+  - `asr`: `language` (`auto`), `model` (`iic/SenseVoiceSmall`)
+  - `tts`: `voice` (`xiao_ya`), `language` (`zh`), `sampleRate` (`24000`), `modelPath`, `piperBin` (`piper`)
+  - `llm`: `baseUrl` (`https://api.openai.com/v1`), `apiKey`, `model` (`gpt-4o-mini`), `systemPrompt`, `timeoutMs` (`60000`), `temperature` (`0.7`)
+  - `audio`: `ffmpegPath` (`ffmpeg`), `frameDurationMs` (`60`), `inputSampleRate` (`16000`), `outputSampleRate` (`24000`)
+- **CLI flags supported by `config_Load`**:
+  - Listed in `--help` / `-h`: `--config`, `--host`, `--port`, `--hardware`, `--voice`, `--lang`, `--worker-url`
+  - Additional supported flags: `--ws-path`, `--ws-url`, `--token`, `--tts-lang`, `--llm-base-url`, `--llm-api-key`, `--llm-model`
+
+## 6. Hardware Fallback Chain
+
+When `hardwareMode` is `"auto"` (in `config.json` or via `--hardware`), selection follows:
 `NPU (OpenVINO)` → `GPU` → `CPU`
 
-If the user explicitly requests `npu` or `gpu` and it is unavailable, the worker logs `[WARN] ` and falls back to the next available device so the service remains usable.
+If an explicit mode (`npu` or `gpu`) is unavailable, both `internal/hardware/hardware.js` and `pkg/ai_worker/hardware.py` log `[WARN] ` and fall back along the remaining priority chain so the service remains usable.
 
-## 4. Alpine Linux / musl libc Compatibility
+Note: In `pkg/ai_worker/worker.py`, `get_asr_model` currently maps runtime devices for FunASR `AutoModel` as `npu -> cpu`, `gpu -> cuda:0`, `cpu -> cpu`.
 
-- Uses pure JavaScript ESM (`ws` is the only runtime npm dependency; all other modules use Node.js built-ins).
-- Avoids glibc-only native addons; audio transcoding uses `ffmpeg`.
-- Build and test scripts use POSIX `#!/bin/sh` (`scripts/build.sh`, `scripts/test.sh`).
+## 7. Build, Test, SEA Packaging & CI/CD
+
+- **Build / syntax check (`scripts/build.sh`)**:
+  - Verifies Node.js **> 22** (recommended: **26**).
+  - Runs `node --check` on `cmd/server/*.js internal/*/*.js tests/*/*.js`.
+  - Runs `python3`/`python -m py_compile` on `pkg/ai_worker/hardware.py` and `pkg/ai_worker/worker.py` when Python is available.
+  - With `BUILD_SEA=1`, generates `build/sea-config.json` for statically linked Node.js Single Executable Applications (compress the base static `node` binary with UPX **before** injecting `build/sea-prep.blob` via `postject`).
+- **Tests (`scripts/test.sh`)**:
+  - Runs Go-style white-box tests (`internal/*/*.test.js`) and black-box tests (`tests/*/*.test.js`) using Node's built-in test runner.
+  - Creates `build_test/`; with `COVERAGE=1`, writes LCOV coverage to `build_test/coverage/lcov.info`.
+- **CI/CD**:
+  - `.github/workflows/ci.yml`: runs build, tests, and coverage archive upload on `ubuntu-latest` (Node 26, Python 3.12), plus an Alpine `musl libc` check inside `node:26-alpine`.
+  - `.github/workflows/release.yml`: on `v*` tags, verifies build/tests with coverage and creates a GitHub Release with source and coverage tarballs.
+
+## 8. Alpine Linux / musl libc Compatibility
+
+- Pure JavaScript ESM (`"type": "module"`); `ws` is the only runtime npm dependency.
+- No glibc-only native C/C++ addons; Opus/PCM transcoding runs through an `ffmpeg` subprocess bridge (`[musl-compat]`) with pure-JS Ogg/Opus framing.
+- Build and test scripts use POSIX `#!/bin/sh` (executed via MSYS2 on Windows).
