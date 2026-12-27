@@ -194,6 +194,12 @@ def worker_SynthesizePiper(text: str, voice: str, language: str, sample_rate: in
 
 
 class WorkerHandler(BaseHTTPRequestHandler):
+    def _safe_header_value(self, value: str, fallback: str = "") -> str:
+        cleaned = str(value).replace("\r", "").replace("\n", "")
+        cleaned = re.sub(r"[^\x20-\x7E]", "", cleaned).strip()
+        cleaned = cleaned[:64]
+        return cleaned or fallback
+
     def _send_json(self, status: int, body: dict) -> None:
         raw = json.dumps(body, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
@@ -261,7 +267,10 @@ class WorkerHandler(BaseHTTPRequestHandler):
                     language=str(payload.get("language", "zh")),
                     sample_rate=int(payload.get("sample_rate", 24000)),
                 )
-                safe_header_voice = re.sub(r"[^A-Za-z0-9_-]", "", str(voice))[:64] or DEFAULT_VOICE
+                safe_header_voice = self._safe_header_value(
+                    re.sub(r"[^A-Za-z0-9_-]", "", str(voice)),
+                    fallback=DEFAULT_VOICE,
+                )
                 self.send_response(200)
                 self.send_header("Content-Type", "audio/wav")
                 self.send_header("Content-Length", str(len(audio)))
