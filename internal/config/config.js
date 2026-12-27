@@ -4,10 +4,12 @@ import path from "node:path";
 export const CONFIG_DEFAULT_PATH = "config.json";
 export const CONFIG_DEFAULT_HOST = "0.0.0.0";
 export const CONFIG_DEFAULT_PORT = 8000;
-export const CONFIG_DEFAULT_VOICE = "xiao_ya";
+export const CONFIG_DEFAULT_VOICE = "zh_CN-huayan-medium";
+export const CONFIG_DEFAULT_TTS_MODEL_REPO = "Trelis/piper-zh-cn-huayan-medium";
 export const CONFIG_SUPPORTED_LANGUAGES = ["auto", "zh", "en", "ja"];
 export const CONFIG_SUPPORTED_HARDWARE = ["auto", "npu", "gpu", "cpu"];
 export const CONFIG_SUPPORTED_MODEL_SOURCES = ["modelscope", "huggingface"];
+export const CONFIG_SUPPORTED_LLM_API_MODES = ["chat", "responses"];
 
 /**
  * Parses supported CLI arguments (--config, --host, --port, --hardware, --voice, --lang, --worker-url, --help).
@@ -132,17 +134,18 @@ export function config_Load(argv = [], cwd = config_ResolveExecDir()) {
     aiWorkerUrl,
     aiWorkerHost,
     aiWorkerPort,
-    asrLanguage: String(flags.lang ?? asr.language ?? "auto").toLowerCase(),
+    asrLanguage: String(flags.lang ?? asr.language ?? "zh").toLowerCase(),
     asrModel: String(asr.model ?? "iic/SenseVoiceSmall"),
     asrModelsDir: String(asr.modelsDir ?? "").trim(),
     ttsVoice: String(flags.voice ?? tts.voice ?? CONFIG_DEFAULT_VOICE),
     ttsLanguage: String(flags["tts-lang"] ?? tts.language ?? "zh").toLowerCase(),
     ttsSampleRate: config_toInt(tts.sampleRate, 24000),
     ttsModelPath: String(tts.modelPath ?? ""),
-    ttsModelRepo: String(tts.modelRepo ?? ""),
+    ttsModelRepo: String(tts.modelRepo ?? CONFIG_DEFAULT_TTS_MODEL_REPO),
     ttsModelsDir: String(tts.modelsDir ?? "").trim(),
     piperBin: String(tts.piperBin ?? "piper"),
     llmBaseUrl: String(flags["llm-base-url"] ?? llm.baseUrl ?? "https://api.openai.com/v1").replace(/\/+$/, ""),
+    llmApiMode: String(llm.apiMode ?? "responses").trim().toLowerCase() || "responses",
     llmApiKey: String(flags["llm-api-key"] ?? llm.apiKey ?? ""),
     llmModel: String(flags["llm-model"] ?? llm.model ?? "gpt-4o-mini"),
     llmSystemPrompt: String(
@@ -193,6 +196,11 @@ export function config_Validate(config) {
   if (!CONFIG_SUPPORTED_MODEL_SOURCES.includes(config.modelSource)) {
     throw new Error(
       `Invalid modelSource "${config.modelSource}". Expected one of: ${CONFIG_SUPPORTED_MODEL_SOURCES.join(", ")}`
+    );
+  }
+  if (!CONFIG_SUPPORTED_LLM_API_MODES.includes(config.llmApiMode)) {
+    throw new Error(
+      `Invalid llm.apiMode "${config.llmApiMode}". Expected one of: ${CONFIG_SUPPORTED_LLM_API_MODES.join(", ")}`
     );
   }
 }

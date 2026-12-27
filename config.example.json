@@ -14,21 +14,22 @@
   "aiWorkerPort": 8001,
   "aiWorkerUrl": "",
   "asr": {
-    "language": "auto",
+    "language": "zh",
     "model": "iic/SenseVoiceSmall",
     "modelsDir": ""
   },
   "tts": {
-    "voice": "xiao_ya",
+    "voice": "zh_CN-huayan-medium",
     "language": "zh",
     "sampleRate": 24000,
     "modelPath": "",
-    "modelRepo": "",
+    "modelRepo": "Trelis/piper-zh-cn-huayan-medium",
     "modelsDir": "",
     "piperBin": "piper"
   },
   "llm": {
     "baseUrl": "https://api.openai.com/v1",
+    "apiMode": "responses",
     "apiKey": "",
     "model": "gpt-4o-mini",
     "systemPrompt": "You are XiaoZhi (智声), a concise and helpful voice assistant. Reply naturally in the user's language (Chinese, English, or Japanese).",

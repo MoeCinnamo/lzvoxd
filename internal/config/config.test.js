@@ -12,7 +12,10 @@ test("config_Load loads config.example.json and applies CLI overrides", () => {
   const fromFile = config_Load(["--config", "config.example.json"]);
   assert.equal(fromFile.port, 8000);
   assert.equal(fromFile.aiWorkerUrl, "http://127.0.0.1:8001");
-  assert.equal(fromFile.ttsVoice, "xiao_ya");
+  assert.equal(fromFile.ttsVoice, "zh_CN-huayan-medium");
+  assert.equal(fromFile.ttsModelRepo, "Trelis/piper-zh-cn-huayan-medium");
+  assert.equal(fromFile.asrLanguage, "zh");
+  assert.equal(fromFile.llmApiMode, "responses");
   assert.equal(fromFile.hardwareMode, "all");
   assert.equal(fromFile.modelSource, "modelscope");
   assert.equal(fromFile.asrModelsDir, "");
@@ -46,4 +49,7 @@ test("config_Validate accepts multi-device hardwareMode and rejects invalid valu
   assert.throws(() => config_Validate({ ...base, protocolVersion: 9 }), /Invalid protocolVersion/);
   assert.doesNotThrow(() => config_Validate({ ...base, modelSource: "huggingface" }));
   assert.throws(() => config_Validate({ ...base, modelSource: "invalid-source" }), /Invalid modelSource/);
+  assert.doesNotThrow(() => config_Validate({ ...base, llmApiMode: "chat" }));
+  assert.doesNotThrow(() => config_Validate({ ...base, llmApiMode: "responses" }));
+  assert.throws(() => config_Validate({ ...base, llmApiMode: "auto" }), /Invalid llm\.apiMode/);
 });
