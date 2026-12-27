@@ -24,7 +24,82 @@ export function llm_SplitSentences(buffer) {
 }
 
 /**
- * Streams chat completion chunks from an OpenAI-compatible /chat/completions endpoint.
+ * Resolves the target OpenAI-compatible endpoint URL and mode ('chat' or 'responses').
+ * @param {string} baseUrl - Configured LLM base URL.
+ * @param {string} [apiMode] - Configured mode ('responses' by default, or 'chat').
+ * @returns {{ endpoint: string, mode: "chat" | "responses" }} Resolved endpoint and mode.
+ */
+function llm_resolveEndpoint(baseUrl, apiMode = "responses") {
+  const cleanBase = String(baseUrl || "").replace(/\/+$/, "");
+  if (/\/chat\/completions$/i.test(cleanBase)) {
+    return { endpoint: cleanBase, mode: "chat" };
+  }
+  if (/\/responses$/i.test(cleanBase)) {
+    return { endpoint: cleanBase, mode: "responses" };
+  }
+  const mode = String(apiMode || "responses").trim().toLowerCase() === "chat" ? "chat" : "responses";
+  return {
+    endpoint: mode === "chat" ? `${cleanBase}/chat/completions` : `${cleanBase}/responses`,
+    mode,
+  };
+}
+
+/**
+ * Builds the request body for either OpenAI Chat Completions or Responses API.
+ * @param {Array<{ role: string, content: string }>} messages - Conversation history.
+ * @param {object} config - Runtime configuration.
+ * @param {"chat" | "responses"} mode - Target API mode.
+ * @returns {object} JSON-serializable request payload.
+ */
+function llm_buildRequestBody(messages, config, mode) {
+  if (mode === "chat") {
+    return {
+      model: config.llmModel,
+      messages,
+      temperature: config.llmTemperature,
+      stream: true,
+    };
+  }
+  const instructions = [];
+  const input = [];
+  for (const msg of messages) {
+    if (msg?.role === "system" && typeof msg.content === "string") {
+      instructions.push(msg.content);
+    } else if (msg) {
+      input.push({ role: msg.role, content: msg.content });
+    }
+  }
+  const body = {
+    model: config.llmModel,
+    input,
+    temperature: config.llmTemperature,
+    stream: true,
+  };
+  if (instructions.length > 0) {
+    body.instructions = instructions.join("\n\n");
+  }
+  return body;
+}
+
+/**
+ * Extracts streamed text delta from either Chat Completions or Responses SSE JSON payload.
+ * @param {object} parsed - Parsed SSE JSON payload.
+ * @param {"chat" | "responses"} mode - Target API mode.
+ * @returns {string} Extracted text delta or empty string.
+ */
+function llm_extractDelta(parsed, mode) {
+  if (mode === "responses") {
+    if (parsed?.type === "response.output_text.delta" && typeof parsed.delta === "string") {
+      return parsed.delta;
+    }
+    return "";
+  }
+  const delta = parsed?.choices?.[0]?.delta?.content;
+  return typeof delta === "string" ? delta : "";
+}
+
+/**
+ * Streams reply chunks from an OpenAI-compatible /responses or /chat/completions endpoint.
  * @param {Array<{ role: string, content: string }>} messages - Conversation history.
  * @param {object} config - Runtime configuration.
  * @param {(sentence: string) => Promise<void> | void} onSentence - Callback fired per complete sentence.
@@ -39,17 +114,12 @@ export async function llm_ChatStream(messages, config, onSentence, signal) {
     headers.Authorization = `Bearer ${config.llmApiKey}`;
   }
 
-  const endpoint = `${config.llmBaseUrl}/chat/completions`;
+  const { endpoint, mode } = llm_resolveEndpoint(config.llmBaseUrl, config.llmApiMode);
   const combinedSignal = signal || AbortSignal.timeout(config.llmTimeoutMs);
   const res = await fetch(endpoint, {
     method: "POST",
     headers,
-    body: JSON.stringify({
-      model: config.llmModel,
-      messages,
-      temperature: config.llmTemperature,
-      stream: true,
-    }),
+    body: JSON.stringify(llm_buildRequestBody(messages, config, mode)),
     signal: combinedSignal,
   });
 
@@ -81,8 +151,8 @@ export async function llm_ChatStream(messages, config, onSentence, signal) {
         continue;
       }
 
-      const delta = parsed?.choices?.[0]?.delta?.content;
-      if (typeof delta !== "string" || delta.length === 0) continue;
+      const delta = llm_extractDelta(parsed, mode);
+      if (!delta) continue;
 
       fullText += delta;
       textBuffer += delta;

@@ -10,5 +10,7 @@ test("black-box: config.example.json exposes unified defaults and port linkage",
   assert.equal(cfg.aiWorkerHost, "127.0.0.1");
   assert.equal(cfg.aiWorkerPort, 8001);
   assert.equal(cfg.aiWorkerUrl, "http://127.0.0.1:8001");
-  assert.equal(cfg.ttsVoice, "xiao_ya");
+  assert.equal(cfg.ttsVoice, "zh_CN-huayan-medium");
+  assert.equal(cfg.asrLanguage, "zh");
+  assert.equal(cfg.llmApiMode, "responses");
 });
