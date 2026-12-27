@@ -14,6 +14,7 @@ from pkg.ai_worker.include import (
     worker_LoadConfig,
     worker_SynthesizePiper,
 )
+from pkg.ai_worker.internal.worker import WorkerHandler
 
 
 class TestAiWorkerBlackBox(unittest.TestCase):
@@ -45,6 +46,18 @@ class TestAiWorkerBlackBox(unittest.TestCase):
             worker_SynthesizePiper("hello", "../secret", "en", 24000)
         with self.assertRaises(ValueError):
             worker_SynthesizePiper("hello", "xiao_ya\r\nX-Injected: 1", "zh", 24000)
+
+    def test_send_json_ignores_client_disconnect(self) -> None:
+        class _DisconnectedWriter:
+            def write(self, _data: bytes) -> None:
+                raise ConnectionAbortedError("client aborted")
+
+        handler = object.__new__(WorkerHandler)
+        handler.send_response = lambda _code: None
+        handler.send_header = lambda _k, _v: None
+        handler.end_headers = lambda: None
+        handler.wfile = _DisconnectedWriter()
+        handler._send_json(500, {"error": "boom"})
 
 
 if __name__ == "__main__":

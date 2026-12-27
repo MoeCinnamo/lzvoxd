@@ -1,4 +1,11 @@
 # Local AI worker dependencies for lzvoxd (FunASR + Piper TTS + OpenVINO)
+# FunASR >= 1.4 requires PyTorch to be installed separately for AutoModel.
+# Override the index URL for your accelerator if needed:
+#   Intel XPU: --index-url https://download.pytorch.org/whl/xpu
+#   CUDA 12.6: --index-url https://download.pytorch.org/whl/cu126
+#   CPU only:  --index-url https://download.pytorch.org/whl/cpu
+torch>=2.4.0
+torchaudio>=2.4.0
 openvino>=2024.4.0
 funasr>=1.1.0
 modelscope>=1.18.0
