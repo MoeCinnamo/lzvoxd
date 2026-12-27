@@ -42,20 +42,20 @@ else
 fi
 
 if [ "${BUILD_SEA:-0}" = "1" ]; then
-  mkdir -p dist
-  echo "[INFO] Preparing Node.js SEA config in dist/sea-config.json"
-  cat > dist/sea-config.json <<'EOF'
+  mkdir -p build
+  echo "[INFO] Preparing Node.js SEA config in build/sea-config.json"
+  cat > build/sea-config.json <<'EOF'
 {
-  "main": "dist/lzvoxd.cjs",
-  "output": "dist/sea-prep.blob",
+  "main": "build/lzvoxd.cjs",
+  "output": "build/sea-prep.blob",
   "disableExperimentalSEAWarning": true
 }
 EOF
   echo "[INFO] To produce a UPX-safe statically linked single executable:"
-  echo "[INFO]   1. Bundle cmd/server/main.js -> dist/lzvoxd.cjs"
-  echo "[INFO]   2. node --experimental-sea-config dist/sea-config.json"
+  echo "[INFO]   1. Bundle cmd/server/main.js -> build/lzvoxd.cjs"
+  echo "[INFO]   2. node --experimental-sea-config build/sea-config.json"
   echo "[INFO]   3. Compress base static node binary with upx BEFORE injecting sea-prep.blob"
-  echo "[INFO]   4. Inject dist/sea-prep.blob with postject into dist/lzvoxd"
+  echo "[INFO]   4. Inject build/sea-prep.blob with postject into build/lzvoxd"
 fi
 
 echo "[INFO] Build check completed successfully"

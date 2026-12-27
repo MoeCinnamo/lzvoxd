@@ -42,7 +42,7 @@ jobs:
         run: |
           tar -czf "lzvoxd-${GITHUB_REF_NAME}.tar.gz" \
             cmd internal pkg scripts docs README*.md config.example.json package.json package-lock.json DECISIONS.md
-          tar -czf "lzvoxd-coverage-${GITHUB_REF_NAME}.tar.gz" coverage/
+          tar -czf "lzvoxd-coverage-${GITHUB_REF_NAME}.tar.gz" build_test/coverage/
 
       - name: Upload release artifacts
         uses: actions/upload-artifact@v4
