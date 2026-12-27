@@ -43,13 +43,14 @@ xiaozhi-server-node/
 │   ├── zh-CN/architecture.md
 │   ├── zh-TW/architecture.md
 │   └── ja-JP/architecture.md
-├── scripts/
-│   ├── build.sh              # 統一ビルドチェックスクリプト（Windows は MSYS2）
-│   ├── test.sh               # 統一テストスクリプト（Windows は MSYS2）
+├── pkg/
 │   └── ai_worker/
 │       ├── hardware.py       # OpenVINO NPU -> GPU -> CPU 検出・フォールバック
 │       ├── requirements.txt  # Python Worker 依存パッケージ
-│       └── worker.py         # ローカル HTTP Worker（/health, /asr, /tts）
+│       └── worker.py         # メインプロセス管理のローカル HTTP Worker（/health, /asr, /tts）
+├── scripts/
+│   ├── build.sh              # 統一ビルドチェックスクリプト（Windows は MSYS2）
+│   └── test.sh               # 統一テストスクリプト（Windows は MSYS2）
 └── tests/                    # Node.js 組み込みテストランナーによる単体テスト
 ```
 

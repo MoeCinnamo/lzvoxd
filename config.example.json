@@ -7,9 +7,11 @@
   "protocolVersion": 1,
   "timezoneOffset": 480,
   "hardwareMode": "auto",
-  "aiWorkerUrl": "http://127.0.0.1:8001",
+  "aiWorkerAutoStart": true,
+  "pythonBin": "",
   "aiWorkerHost": "127.0.0.1",
   "aiWorkerPort": 8001,
+  "aiWorkerUrl": "",
   "asr": {
     "language": "auto",
     "model": "iic/SenseVoiceSmall"

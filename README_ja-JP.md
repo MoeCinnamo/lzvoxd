@@ -47,8 +47,8 @@ node cmd/server/main.js
 ### 4. ローカル AI Worker 起動
 
 ```sh
-python -m pip install -r scripts/ai_worker/requirements.txt
-python scripts/ai_worker/worker.py
+python -m pip install -r pkg/ai_worker/requirements.txt
+python pkg/ai_worker/worker.py
 ```
 
 ## Xiaozhi-ai.exe でのテスト

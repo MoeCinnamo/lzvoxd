@@ -1,4 +1,8 @@
+import { spawn } from "node:child_process";
+import fs from "node:fs";
 import http from "node:http";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { WebSocketServer } from "ws";
 
@@ -6,6 +10,94 @@ import { hardware_ProbeWorker } from "../hardware/hardware.js";
 import { logger_Error, logger_Info, logger_Warn } from "../logger/logger.js";
 import { ota_HandleActivate, ota_HandleRequest } from "../protocol/ota.js";
 import { session_Create } from "../session/session.js";
+
+const APP_ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+const APP_WORKER_SCRIPT = path.join(APP_ROOT_DIR, "pkg", "ai_worker", "worker.py");
+
+/**
+ * Checks whether the local AI worker HTTP health endpoint is reachable.
+ * @param {string} workerUrl - Base URL of the AI worker.
+ * @returns {Promise<boolean>} True if healthy.
+ */
+async function app_isWorkerReady(workerUrl) {
+  try {
+    const res = await fetch(`${workerUrl}/health`, { signal: AbortSignal.timeout(800) });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Spawns and manages pkg/ai_worker/worker.py when auto-start is enabled and no worker is running.
+ * @param {object} config - Runtime configuration.
+ * @returns {Promise<import("node:child_process").ChildProcess | null>} Managed child process or null.
+ */
+async function app_startWorker(config) {
+  if (!config.aiWorkerAutoStart) return null;
+  if (await app_isWorkerReady(config.aiWorkerUrl)) {
+    logger_Info(`Reusing running AI worker at ${config.aiWorkerUrl}`);
+    return null;
+  }
+  if (!fs.existsSync(APP_WORKER_SCRIPT)) {
+    logger_Warn(`AI worker script not found: ${APP_WORKER_SCRIPT}`);
+    return null;
+  }
+
+  const candidates = config.pythonBin ? [config.pythonBin] : ["python3", "python"];
+  let proc = null;
+
+  for (const bin of candidates) {
+    const workerUrlObj = new URL(config.aiWorkerUrl);
+    const workerHost = workerUrlObj.hostname;
+    const workerPort = workerUrlObj.port || (workerUrlObj.protocol === "https:" ? "443" : "80");
+    const attempt = await new Promise((resolve) => {
+      const child = spawn(
+        bin,
+        [APP_WORKER_SCRIPT, "--config", config.configPath, "--host", workerHost, "--port", workerPort],
+        { stdio: ["ignore", "pipe", "pipe"] }
+      );
+      child.once("error", () => resolve(null));
+      child.once("spawn", () => resolve(child));
+    });
+    if (attempt) {
+      proc = attempt;
+      logger_Info(`Started managed AI worker using "${bin}" (pid=${proc.pid}) -> ${config.aiWorkerUrl}`);
+      break;
+    }
+  }
+
+  if (!proc) {
+    logger_Warn("Python interpreter not found; continuing without managed AI worker");
+    return null;
+  }
+
+  proc.stdout.on("data", (chunk) => {
+    for (const line of chunk.toString("utf8").split(/\r?\n/)) {
+      if (line.trim()) process.stdout.write(`${line}\n`);
+    }
+  });
+  proc.stderr.on("data", (chunk) => {
+    for (const line of chunk.toString("utf8").split(/\r?\n/)) {
+      if (line.trim()) process.stderr.write(`${line}\n`);
+    }
+  });
+  proc.on("exit", (code, signal) => {
+    if (code !== 0 && signal !== "SIGTERM" && signal !== "SIGINT") {
+      logger_Warn(`Managed AI worker exited unexpectedly (code=${code}, signal=${signal})`);
+    }
+  });
+
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    if (proc.exitCode !== null) break;
+    if (await app_isWorkerReady(config.aiWorkerUrl)) return proc;
+    await new Promise((r) => setTimeout(r, 150));
+  }
+
+  logger_Warn(`Managed AI worker did not report healthy within 5s at ${config.aiWorkerUrl}`);
+  return proc;
+}
 
 /**
  * Validates optional Bearer authentication token on WebSocket upgrades.
@@ -25,9 +117,10 @@ function app_isAuthorized(req, expectedToken) {
  * @returns {Promise<{ server: http.Server, wss: WebSocketServer, close: () => Promise<void> }>}
  */
 export async function app_Run(config) {
+  const workerProc = await app_startWorker(config);
   const hw = await hardware_ProbeWorker(config.aiWorkerUrl, config.hardwareMode);
   logger_Info(
-    `Starting lzvoxd on http://${config.host}:${config.port} (hardware=${hw.selected}, workerOnline=${hw.workerOnline}, voice=${config.ttsVoice})`
+    `Starting lzvoxd on http://${config.host}:${config.port} (hardware=${hw.selected}, workerOnline=${hw.workerOnline}, workerUrl=${config.aiWorkerUrl}, voice=${config.ttsVoice})`
   );
 
   let activeSession = null;
@@ -125,6 +218,10 @@ export async function app_Run(config) {
     }
     await new Promise((resolve) => wss.close(() => resolve()));
     await new Promise((resolve) => server.close(() => resolve()));
+    if (workerProc && workerProc.exitCode === null) {
+      logger_Info(`Stopping managed AI worker (pid=${workerProc.pid})`);
+      workerProc.kill("SIGTERM");
+    }
   }
 
   return { server, wss, close };

@@ -12,7 +12,8 @@
   },
   "scripts": {
     "start": "node cmd/server/main.js",
-    "test": "node --test tests/*.test.js",
+    "test": "node --test internal/*/*.test.js tests/*/*.test.js",
+    "test:coverage": "COVERAGE=1 sh scripts/test.sh",
     "check": "sh scripts/build.sh"
   },
   "dependencies": {

@@ -3,19 +3,25 @@ import test from "node:test";
 
 import WebSocket from "ws";
 
-import { app_Run } from "../internal/app/app.js";
-import { config_Load } from "../internal/config/config.js";
+import { app_Run } from "../../internal/app/app.js";
+import { config_Load } from "../../internal/config/config.js";
 
-test("app_Run serves HTTP OTA and WebSocket hello handshake", async () => {
+test("black-box: app_Run serves HTTP OTA, health, activate, managed AI worker, and WS hello", async () => {
   const port = 18000 + Math.floor(Math.random() * 1000);
+  const workerPort = 19000 + Math.floor(Math.random() * 900);
   const config = config_Load([
     "--host", "127.0.0.1",
     "--port", String(port),
-    "--worker-url", "http://127.0.0.1:19999",
+    "--worker-url", `http://127.0.0.1:${workerPort}`,
   ]);
   const app = await app_Run(config);
 
   try {
+    const healthRes = await fetch(`http://127.0.0.1:${port}/health`);
+    assert.equal(healthRes.status, 200);
+    const healthJson = await healthRes.json();
+    assert.equal(healthJson.service, "lzvoxd");
+
     const otaRes = await fetch(`http://127.0.0.1:${port}/xiaozhi/ota/`, {
       method: "POST",
       headers: {
@@ -28,7 +34,7 @@ test("app_Run serves HTTP OTA and WebSocket hello handshake", async () => {
     assert.equal(otaRes.status, 200);
     const otaJson = await otaRes.json();
     assert.equal(otaJson.mqtt, undefined);
-    assert.ok(otaJson.websocket.url.includes(`/xiaozhi/v1/`));
+    assert.ok(otaJson.websocket.url.includes("/xiaozhi/v1/"));
 
     const activateRes = await fetch(`http://127.0.0.1:${port}/xiaozhi/ota/activate`, {
       method: "POST",

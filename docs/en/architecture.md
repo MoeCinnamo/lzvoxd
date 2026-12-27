@@ -43,13 +43,14 @@ xiaozhi-server-node/
 │   ├── zh-CN/architecture.md
 │   ├── zh-TW/architecture.md
 │   └── ja-JP/architecture.md
-├── scripts/
-│   ├── build.sh              # Unified POSIX build/check script (MSYS2 on Windows)
-│   ├── test.sh               # Unified POSIX test script (MSYS2 on Windows)
+├── pkg/
 │   └── ai_worker/
 │       ├── hardware.py       # OpenVINO NPU -> GPU -> CPU probing & fallback
 │       ├── requirements.txt  # Python worker dependencies
-│       └── worker.py         # Local HTTP worker (/health, /asr, /tts)
+│       └── worker.py         # Managed local HTTP worker (/health, /asr, /tts)
+├── scripts/
+│   ├── build.sh              # Unified POSIX build/check script (MSYS2 on Windows)
+│   └── test.sh               # Unified POSIX test script (MSYS2 on Windows)
 └── tests/                    # Node.js built-in test runner unit tests
 ```
 

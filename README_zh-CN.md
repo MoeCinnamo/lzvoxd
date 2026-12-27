@@ -66,8 +66,8 @@ node cmd/server/main.js --host 127.0.0.1 --port 8000 --hardware auto --voice xia
 ### 4. 启动本机 AI Worker（FunASR + Piper TTS + OpenVINO）
 
 ```sh
-python -m pip install -r scripts/ai_worker/requirements.txt
-python scripts/ai_worker/worker.py
+python -m pip install -r pkg/ai_worker/requirements.txt
+python pkg/ai_worker/worker.py
 ```
 
 ## 使用 Xiaozhi-ai.exe 测试

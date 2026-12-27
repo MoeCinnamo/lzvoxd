@@ -92,6 +92,11 @@ export function config_Load(argv = [], cwd = process.cwd()) {
   const llm = jsonCfg.llm && typeof jsonCfg.llm === "object" ? jsonCfg.llm : {};
   const audio = jsonCfg.audio && typeof jsonCfg.audio === "object" ? jsonCfg.audio : {};
 
+  const aiWorkerHost = String(jsonCfg.aiWorkerHost ?? "127.0.0.1");
+  const aiWorkerPort = config_toInt(jsonCfg.aiWorkerPort, 8001);
+  const explicitWorkerUrl = String(flags["worker-url"] ?? jsonCfg.aiWorkerUrl ?? "").trim();
+  const aiWorkerUrl = (explicitWorkerUrl || `http://${aiWorkerHost}:${aiWorkerPort}`).replace(/\/+$/, "");
+
   const config = {
     configPath,
     host: String(flags.host ?? jsonCfg.host ?? CONFIG_DEFAULT_HOST),
@@ -102,9 +107,11 @@ export function config_Load(argv = [], cwd = process.cwd()) {
     protocolVersion: config_toInt(jsonCfg.protocolVersion, 1),
     timezoneOffset: config_toInt(jsonCfg.timezoneOffset, 480),
     hardwareMode: String(flags.hardware ?? jsonCfg.hardwareMode ?? "auto").toLowerCase(),
-    aiWorkerUrl: String(flags["worker-url"] ?? jsonCfg.aiWorkerUrl ?? "http://127.0.0.1:8001").replace(/\/+$/, ""),
-    aiWorkerHost: String(jsonCfg.aiWorkerHost ?? "127.0.0.1"),
-    aiWorkerPort: config_toInt(jsonCfg.aiWorkerPort, 8001),
+    aiWorkerAutoStart: jsonCfg.aiWorkerAutoStart !== false,
+    pythonBin: String(jsonCfg.pythonBin ?? ""),
+    aiWorkerUrl,
+    aiWorkerHost,
+    aiWorkerPort,
     asrLanguage: String(flags.lang ?? asr.language ?? "auto").toLowerCase(),
     asrModel: String(asr.model ?? "iic/SenseVoiceSmall"),
     ttsVoice: String(flags.voice ?? tts.voice ?? CONFIG_DEFAULT_VOICE),

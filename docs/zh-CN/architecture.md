@@ -43,13 +43,14 @@ xiaozhi-server-node/
 │   ├── zh-CN/architecture.md
 │   ├── zh-TW/architecture.md
 │   └── ja-JP/architecture.md
-├── scripts/
-│   ├── build.sh              # 统一编译检查脚本（Windows 使用 MSYS2）
-│   ├── test.sh               # 统一测试脚本（Windows 使用 MSYS2）
+├── pkg/
 │   └── ai_worker/
 │       ├── hardware.py       # OpenVINO NPU -> GPU -> CPU 探测与降级
 │       ├── requirements.txt  # Python Worker 依赖清单
-│       └── worker.py         # 本机 HTTP Worker（/health、/asr、/tts）
+│       └── worker.py         # 主程序托管的本机 HTTP Worker（/health、/asr、/tts）
+├── scripts/
+│   ├── build.sh              # 统一编译检查脚本（Windows 使用 MSYS2）
+│   └── test.sh               # 统一测试脚本（Windows 使用 MSYS2）
 └── tests/                    # Node.js 内置测试套件
 ```
 

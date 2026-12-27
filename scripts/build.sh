@@ -13,15 +13,13 @@ fi
 NODE_VER=$(node -v)
 echo "[INFO] Using Node.js ${NODE_VER}"
 
-# Check JavaScript syntax across cmd/ and internal/
 echo "[INFO] Running syntax checks on Node.js ESM modules"
-for file in cmd/server/*.js internal/*/*.js tests/*.test.js; do
+for file in cmd/server/*.js internal/*/*.js tests/*/*.js; do
   if [ -f "$file" ]; then
     node --check "$file"
   fi
 done
 
-# Check Python AI worker syntax when python3/python is available
 if command -v python3 >/dev/null 2>&1; then
   PY=python3
 elif command -v python >/dev/null 2>&1; then
@@ -32,7 +30,7 @@ fi
 
 if [ -n "$PY" ]; then
   echo "[INFO] Running syntax checks on Python AI worker"
-  "$PY" -m py_compile scripts/ai_worker/hardware.py scripts/ai_worker/worker.py
+  "$PY" -m py_compile pkg/ai_worker/hardware.py pkg/ai_worker/worker.py
 else
   echo "[WARN] Python not found; skipped AI worker syntax check"
 fi

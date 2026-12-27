@@ -32,7 +32,8 @@ def select_device(preferred: str = "auto", available: list[str] | None = None) -
 
     mode = (preferred or "auto").lower()
     chain = list(PRIORITY) if mode == "auto" else [mode] + [d for d in PRIORITY if d != mode]
-    for idx, candidate in enumerate(chain):
+    for candidate in chain:
         if candidate in avail:
-            return candidate, idx > 0
-    return "cpu", True
+            fallback = mode != "auto" and candidate != mode
+            return candidate, fallback
+    return "cpu", mode != "auto"

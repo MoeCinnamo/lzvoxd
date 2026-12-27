@@ -43,13 +43,14 @@ xiaozhi-server-node/
 │   ├── zh-CN/architecture.md
 │   ├── zh-TW/architecture.md
 │   └── ja-JP/architecture.md
-├── scripts/
-│   ├── build.sh              # 統一編譯檢查腳本（Windows 使用 MSYS2）
-│   ├── test.sh               # 統一測試腳本（Windows 使用 MSYS2）
+├── pkg/
 │   └── ai_worker/
 │       ├── hardware.py       # OpenVINO NPU -> GPU -> CPU 偵測與降級
 │       ├── requirements.txt  # Python Worker 相依清單
-│       └── worker.py         # 本機 HTTP Worker（/health、/asr、/tts）
+│       └── worker.py         # 主程式託管的本機 HTTP Worker（/health、/asr、/tts）
+├── scripts/
+│   ├── build.sh              # 統一編譯檢查腳本（Windows 使用 MSYS2）
+│   └── test.sh               # 統一測試腳本（Windows 使用 MSYS2）
 └── tests/                    # Node.js 內建測試套件
 ```
 

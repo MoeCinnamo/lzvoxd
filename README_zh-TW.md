@@ -48,8 +48,8 @@ node cmd/server/main.js
 ### 4. 啟動本機 AI Worker
 
 ```sh
-python -m pip install -r scripts/ai_worker/requirements.txt
-python scripts/ai_worker/worker.py
+python -m pip install -r pkg/ai_worker/requirements.txt
+python pkg/ai_worker/worker.py
 ```
 
 ## 使用 Xiaozhi-ai.exe 測試

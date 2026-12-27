@@ -122,7 +122,7 @@ def synthesize_piper(text: str, voice: str, language: str, sample_rate: int) -> 
     if not model_path or not os.path.exists(model_path):
         raise FileNotFoundError(
             f"Piper voice model not found for voice '{voice}' (lang={language}). "
-            f"Set tts.modelPath in config.json or place {voice}.onnx in scripts/ai_worker/models/."
+            f"Set tts.modelPath in config.json or place {voice}.onnx in pkg/ai_worker/models/."
         )
 
     piper_exec = shutil.which(PIPER_BIN) or PIPER_BIN
@@ -232,9 +232,16 @@ class WorkerHandler(BaseHTTPRequestHandler):
 def main() -> None:
     parser = argparse.ArgumentParser(description="lzvoxd local AI worker")
     parser.add_argument("--config", default=_DEFAULT_CONFIG_PATH, help="Path to unified config.json")
+    parser.add_argument("--host", default=None, help="Override worker bind host")
+    parser.add_argument("--port", type=int, default=None, help="Override worker bind port")
     args = parser.parse_args()
 
-    apply_config(load_config(args.config))
+    cfg = load_config(args.config)
+    if args.host:
+        cfg["aiWorkerHost"] = args.host
+    if args.port is not None:
+        cfg["aiWorkerPort"] = args.port
+    apply_config(cfg)
 
     if _DID_FALLBACK:
         log("WARN", f"Requested hardware '{HARDWARE_MODE}' unavailable; selected '{_ACTIVE_DEVICE}'")

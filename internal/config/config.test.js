@@ -1,0 +1,36 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { config_Load, config_Validate } from "./config.js";
+
+test("config_Load loads config.example.json and applies CLI overrides", () => {
+  const fromFile = config_Load(["--config", "config.example.json"]);
+  assert.equal(fromFile.port, 8000);
+  assert.equal(fromFile.aiWorkerUrl, "http://127.0.0.1:8001");
+  assert.equal(fromFile.ttsVoice, "xiao_ya");
+  assert.equal(fromFile.hardwareMode, "auto");
+
+  const overridden = config_Load([
+    "--config", "config.example.json",
+    "--port", "9012",
+    "--hardware", "npu",
+    "--voice", "xiao_ya",
+    "--lang", "ja",
+  ]);
+  assert.equal(overridden.port, 9012);
+  assert.equal(overridden.hardwareMode, "npu");
+  assert.equal(overridden.asrLanguage, "ja");
+});
+
+test("config_Load rejects missing explicit config path", () => {
+  assert.throws(() => config_Load(["--config", "does-not-exist.json"]), /not found/i);
+});
+
+test("config_Validate rejects invalid port, hardwareMode, language, and protocolVersion", () => {
+  const base = config_Load(["--config", "config.example.json"]);
+  assert.throws(() => config_Validate({ ...base, port: 0 }), /Invalid port/);
+  assert.throws(() => config_Validate({ ...base, hardwareMode: "tpu" }), /Invalid hardwareMode/);
+  assert.throws(() => config_Validate({ ...base, asrLanguage: "fr" }), /Invalid asr\.language/);
+  assert.throws(() => config_Validate({ ...base, ttsLanguage: "de" }), /Invalid tts\.language/);
+  assert.throws(() => config_Validate({ ...base, protocolVersion: 9 }), /Invalid protocolVersion/);
+});
