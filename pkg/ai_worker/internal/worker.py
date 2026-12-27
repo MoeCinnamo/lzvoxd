@@ -79,6 +79,7 @@ _AVAILABLE_DEVICES = _HW_DETAILS["available_devices"]
 _ACTIVE_DEVICES = hardware_SelectDevices(HARDWARE_MODE, _AVAILABLE_DEVICES)
 _ACTIVE_DEVICE = _ACTIVE_DEVICES[0]
 _ASR_CACHE: dict[str, object] = {}
+_ASR_LOCK = threading.Lock()
 
 
 def worker_NormalizeModelSource(source: str | None) -> str:
@@ -270,19 +271,23 @@ def worker_getAsrModel(model_name: str, device: str):
     if cache_key in _ASR_CACHE:
         return _ASR_CACHE[cache_key]
 
-    local_model_dir = worker_EnsureAsrModel(model_name, MODEL_SOURCE, ASR_MODELS_DIR)
-    from funasr import AutoModel  # type: ignore
+    with _ASR_LOCK:
+        if cache_key in _ASR_CACHE:
+            return _ASR_CACHE[cache_key]
 
-    worker_log(
-        "INFO",
-        f"Loading FunASR model {model_name} from {local_model_dir} (requested={device}, "
-        f"runtime={runtime_device}, source={MODEL_SOURCE}, npu={_HW_DETAILS['npu_backends']}, "
-        f"gpu={_HW_DETAILS['gpu_backends']})",
-    )
-    hub = "ms" if MODEL_SOURCE == "modelscope" else "hf"
-    model = AutoModel(model=local_model_dir, device=runtime_device, disable_update=True, hub=hub)
-    _ASR_CACHE[cache_key] = model
-    return model
+        local_model_dir = worker_EnsureAsrModel(model_name, MODEL_SOURCE, ASR_MODELS_DIR)
+        from funasr import AutoModel  # type: ignore
+
+        worker_log(
+            "INFO",
+            f"Loading FunASR model {model_name} from {local_model_dir} (requested={device}, "
+            f"runtime={runtime_device}, source={MODEL_SOURCE}, npu={_HW_DETAILS['npu_backends']}, "
+            f"gpu={_HW_DETAILS['gpu_backends']})",
+        )
+        hub = "ms" if MODEL_SOURCE == "modelscope" else "hf"
+        model = AutoModel(model=local_model_dir, device=runtime_device, disable_update=True, hub=hub)
+        _ASR_CACHE[cache_key] = model
+        return model
 
 
 def worker_PreloadModels(device: str | None = None) -> dict[str, str]:
